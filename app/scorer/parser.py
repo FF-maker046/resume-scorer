@@ -7,7 +7,21 @@ import io
 import os
 import re
 import tempfile
+import threading
 from typing import Optional
+
+# Lock to prevent concurrent Windows COM Office automation collisions
+_COM_LOCK = threading.Lock()
+
+
+def normalize_extracted_text(text: str) -> str:
+    """Normalize line endings (\r\n and standalone \r from Word shapes) and clean noise."""
+    if not text:
+        return ""
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    text = text.replace("\x07", " ").replace("\x00", "")
+    lines = [re.sub(r"[ \t]+", " ", line).strip() for line in text.split("\n")]
+    return "\n".join(line for line in lines if line).strip()
 
 
 def extract_text_from_txt(file_bytes: bytes) -> str:
@@ -67,70 +81,86 @@ def extract_text_from_doc(file_bytes: bytes) -> str:
         with open(temp_path, "wb") as f:
             f.write(file_bytes)
 
-        # 1. Try Windows COM (Word or WPS)
+        # 1. Try Windows COM (Word or WPS) with thread lock protection
         word_app = None
         doc = None
-        try:
-            import win32com.client
-            for prog_id in ("Word.Application", "KWPS.Application"):
-                try:
-                    word_app = win32com.client.Dispatch(prog_id)
-                    word_app.Visible = False
-                    break
-                except Exception:
+        with _COM_LOCK:
+            try:
+                import pythoncom
+                pythoncom.CoInitialize()
+            except Exception:
+                pass
+            try:
+                import win32com.client
+                for prog_id in ("Word.Application", "KWPS.Application"):
+                    try:
+                        try:
+                            word_app = win32com.client.DispatchEx(prog_id)
+                        except Exception:
+                            word_app = win32com.client.Dispatch(prog_id)
+                        word_app.Visible = False
+                        word_app.DisplayAlerts = 0
+                        break
+                    except Exception:
+                        word_app = None
+
+                if word_app:
+                    doc = word_app.Documents.Open(os.path.abspath(temp_path), ReadOnly=True)
+                    texts = []
+
+                    # Body paragraphs
+                    for p in doc.Paragraphs:
+                        t = p.Range.Text.strip()
+                        if t:
+                            texts.append(t)
+
+                    # Tables
+                    for t in doc.Tables:
+                        for r in t.Rows:
+                            cells = [c.Range.Text.strip().replace("\r\x07", "") for c in r.Cells if c.Range.Text.strip()]
+                            if cells:
+                                texts.append(" | ".join(cells))
+
+                    # Recursive Shape & TextFrame extraction (essential for styled resumes)
+                    def get_shape_text(s):
+                        sub_texts = []
+                        try:
+                            if s.Type == 6:  # msoGroup
+                                for i in range(1, s.GroupItems.Count + 1):
+                                    sub_texts.extend(get_shape_text(s.GroupItems(i)))
+                            elif s.TextFrame and s.TextFrame.HasText:
+                                st = s.TextFrame.TextRange.Text.strip()
+                                if st:
+                                    sub_texts.append(st)
+                        except Exception:
+                            pass
+                        return sub_texts
+
+                    for i in range(1, doc.Shapes.Count + 1):
+                        texts.extend(get_shape_text(doc.Shapes(i)))
+
+                    doc.Close(False)
+                    doc = None
+                    word_app.Quit()
                     word_app = None
 
-            if word_app:
-                doc = word_app.Documents.Open(os.path.abspath(temp_path))
-                texts = []
-
-                # Body paragraphs
-                for p in doc.Paragraphs:
-                    t = p.Range.Text.strip()
-                    if t:
-                        texts.append(t)
-
-                # Tables
-                for t in doc.Tables:
-                    for r in t.Rows:
-                        cells = [c.Range.Text.strip().replace("\r\x07", "") for c in r.Cells if c.Range.Text.strip()]
-                        if cells:
-                            texts.append(" | ".join(cells))
-
-                # Recursive Shape & TextFrame extraction (essential for styled resumes)
-                def get_shape_text(s):
-                    sub_texts = []
+                    if texts:
+                        return normalize_extracted_text("\n".join(texts))
+            except Exception:
+                if doc:
                     try:
-                        if s.Type == 6:  # msoGroup
-                            for i in range(1, s.GroupItems.Count + 1):
-                                sub_texts.extend(get_shape_text(s.GroupItems(i)))
-                        elif s.TextFrame and s.TextFrame.HasText:
-                            st = s.TextFrame.TextRange.Text.strip()
-                            if st:
-                                sub_texts.append(st)
+                        doc.Close(False)
                     except Exception:
                         pass
-                    return sub_texts
-
-                for i in range(1, doc.Shapes.Count + 1):
-                    texts.extend(get_shape_text(doc.Shapes(i)))
-
-                doc.Close(False)
-                doc = None
-                word_app.Quit()
-                word_app = None
-
-                if texts:
-                    return "\n".join(texts).strip()
-        except Exception:
-            if doc:
+                if word_app:
+                    try:
+                        word_app.Quit()
+                    except Exception:
+                        pass
+            finally:
                 try:
-                    doc.Close(False)
-                except Exception:
-                    pass
-            if word_app:
-                try:
-                    word_app.Quit()
+                    import pythoncom
+                    pythoncom.CoUninitialize()
                 except Exception:
                     pass
 
@@ -167,16 +197,48 @@ def extract_text_from_doc(file_bytes: bytes) -> str:
     return ""
 
 
+def _extract_pdf_page_layout_aware(page) -> str:
+    """
+    Extract text blocks respecting two-column resume layouts.
+    Detects left sidebar + right main column using block x-coordinates so text doesn't interleave.
+    """
+    blocks = page.get_text("blocks")
+    text_blocks = [b for b in blocks if b[6] == 0 and b[4] and b[4].strip()]
+    if not text_blocks:
+        return page.get_text() or ""
+
+    page_w = page.rect.width or 595.0
+
+    # Check if page exhibits a clear 2-column layout (narrow left blocks + right blocks)
+    left_blocks = [b for b in text_blocks if b[2] <= page_w * 0.48]
+    right_blocks = [b for b in text_blocks if b[0] >= page_w * 0.32 and b not in left_blocks]
+    span_blocks = [b for b in text_blocks if b not in left_blocks and b not in right_blocks]
+
+    if len(left_blocks) >= 2 and len(right_blocks) >= 2:
+        top_spans = sorted([b for b in span_blocks if b[1] < page.rect.height * 0.2], key=lambda b: (round(b[1], 1), b[0]))
+        other_spans = sorted([b for b in span_blocks if b not in top_spans], key=lambda b: (round(b[1], 1), b[0]))
+        left_sorted = sorted(left_blocks, key=lambda b: (round(b[1], 1), b[0]))
+        right_sorted = sorted(right_blocks, key=lambda b: (round(b[1], 1), b[0]))
+        ordered = top_spans + left_sorted + right_sorted + other_spans
+    else:
+        ordered = sorted(text_blocks, key=lambda b: (round(b[1] / 6.0), b[0]))
+
+    return "\n".join(b[4].strip() for b in ordered if b[4].strip())
+
+
 def extract_text_from_pdf(file_bytes: bytes) -> str:
-    """Extract text from PDF using PyMuPDF / pypdf, with OCR fallback for image-based PDFs."""
+    """Extract text from PDF using PyMuPDF (layout-aware) / pypdf, with OCR fallback for scanned PDFs."""
     text_chunks = []
 
-    # 1. Try PyMuPDF (fitz)
+    # 1. Try PyMuPDF (pymupdf / fitz)
     try:
-        import fitz
+        try:
+            import pymupdf as fitz
+        except ImportError:
+            import fitz
         doc = fitz.open(stream=file_bytes, filetype="pdf")
         for page in doc:
-            t = page.get_text()
+            t = _extract_pdf_page_layout_aware(page)
             if t and t.strip():
                 text_chunks.append(t.strip())
 
@@ -240,15 +302,15 @@ def extract_text(file_bytes: bytes, filename: str) -> str:
     """Detect file type by extension and extract resume text cleanly."""
     lower = filename.lower()
     if lower.endswith(".doc"):
-        return extract_text_from_doc(file_bytes)
+        raw = extract_text_from_doc(file_bytes)
     elif lower.endswith(".docx"):
-        extracted = extract_text_from_docx(file_bytes)
-        if not extracted or len(extracted) < 10:
-            extracted = extract_text_from_doc(file_bytes)
-        return extracted
+        raw = extract_text_from_docx(file_bytes)
+        if not raw or len(raw) < 10:
+            raw = extract_text_from_doc(file_bytes)
     elif lower.endswith(".pdf"):
-        return extract_text_from_pdf(file_bytes)
+        raw = extract_text_from_pdf(file_bytes)
     elif lower.endswith((".png", ".jpg", ".jpeg", ".webp", ".bmp")):
-        return extract_text_from_image(file_bytes)
+        raw = extract_text_from_image(file_bytes)
     else:
-        return extract_text_from_txt(file_bytes)
+        raw = extract_text_from_txt(file_bytes)
+    return normalize_extracted_text(raw)

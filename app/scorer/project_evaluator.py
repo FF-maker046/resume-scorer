@@ -6,8 +6,82 @@ Evaluates:
 3. 工程完成度 (Engineering Completeness: 架构设计 -> 核心编码 -> 测试压测 -> 部署上线 -> 文档开源)
 4. 真实性与可信度 (Authenticity & Anti-Fabrication: 开源代码/量化指标可信/真实问题解决推导)
 """
+import json
 import re
-from typing import Dict, List, Any, Optional
+import time
+import urllib.error
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from typing import Dict, List, Any, Optional, Tuple
+
+# In-memory cache for GitHub API probes: (owner, repo) -> (timestamp, result_dict)
+_GITHUB_CACHE: Dict[Tuple[str, str], Tuple[float, Dict[str, Any]]] = {}
+_GITHUB_CACHE_TTL = 600.0
+
+
+def verify_github_repo(owner: str, repo: str, timeout: float = 4.0) -> Dict[str, Any]:
+    """
+    Lightweight online verification of a GitHub repository via Public REST API (no LLM tokens).
+    Handles 200 (verified original/fork/empty shell), 404 (fake/deleted), and 403/network errors gracefully.
+    """
+    key = (owner.lower(), repo.lower())
+    now = time.time()
+    cached = _GITHUB_CACHE.get(key)
+    if cached and (now - cached[0]) < _GITHUB_CACHE_TTL:
+        return cached[1]
+
+    url = f"https://api.github.com/repos/{owner}/{repo}"
+    req = urllib.request.Request(
+        url,
+        headers={
+            "User-Agent": "ResumeScorer/2.0",
+            "Accept": "application/vnd.github+json"
+        }
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+            size_kb = int(data.get("size", 0))
+            res = {
+                "status": "verified",
+                "owner": owner,
+                "repo": repo,
+                "html_url": data.get("html_url", f"https://github.com/{owner}/{repo}"),
+                "is_fork": bool(data.get("fork", False)),
+                "stars": int(data.get("stargazers_count", 0)),
+                "size_kb": size_kb,
+                "language": data.get("language") or "未知",
+                "updated_at": (data.get("pushed_at") or "")[:10],
+                "is_empty_shell": size_kb <= 5
+            }
+            _GITHUB_CACHE[key] = (now, res)
+            return res
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            res = {
+                "status": "not_found",
+                "owner": owner,
+                "repo": repo,
+                "html_url": f"https://github.com/{owner}/{repo}",
+                "reason": "HTTP 404 仓库不存在或为私有"
+            }
+            _GITHUB_CACHE[key] = (now, res)
+            return res
+        return {
+            "status": "unavailable",
+            "owner": owner,
+            "repo": repo,
+            "html_url": f"https://github.com/{owner}/{repo}",
+            "reason": f"HTTP {e.code} 限流或暂不可访问"
+        }
+    except Exception as e:
+        return {
+            "status": "unavailable",
+            "owner": owner,
+            "repo": repo,
+            "html_url": f"https://github.com/{owner}/{repo}",
+            "reason": f"网络超时或离线 ({type(e).__name__})"
+        }
 
 
 # Level 1: 基础入门 Demo / 模板课设 (Toy & Coursework)
@@ -129,7 +203,21 @@ def extract_project_blocks(text: str) -> List[Dict[str, str]]:
     return projects
 
 
-def evaluate_single_project(proj: Dict[str, str], target_role: str = "数据与算法") -> Dict[str, Any]:
+def _extract_github_owner_repo(text: str) -> Optional[Tuple[str, str]]:
+    m = re.search(r"github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)", text, re.I)
+    if not m:
+        return None
+    owner, repo = m.group(1), re.sub(r"\.git$", "", m.group(2))
+    # Clean trailing Chinese/punctuation artifacts if attached
+    repo = re.sub(r"[,;，。；)）]+$", "", repo)
+    return (owner, repo)
+
+
+def evaluate_single_project(
+    proj: Dict[str, str],
+    target_role: str = "数据与算法",
+    github_info: Optional[Dict[str, Any]] = None
+) -> Dict[str, Any]:
     text = proj["raw_text"]
     title = proj["title"]
 
@@ -139,18 +227,44 @@ def evaluate_single_project(proj: Dict[str, str], target_role: str = "数据与�
     is_tutorial = any(re.search(p, text, re.I) for p in TUTORIAL_WRAPPER_PATTERNS)
     is_toy = any(re.search(p, text, re.I) for p in TOY_PROJECT_PATTERNS)
 
+    # Claim-Evidence Coupling check to catch keyword stuffing
+    has_specific_metrics = bool(re.search(
+        r"(?<!TOP)\b\d+(?:\.\d+)?%|QPS\s*\d+|TPS\s*\d+|\d+\s*ms|\d+\s*毫秒|提升\s*\d+|降低\s*\d+|\d+(?:\.\d+)?\s*倍|AUC\s*0\.\d+|\d+\s*万",
+        text, re.I
+    ))
+    evidence_terms = [w for w in ["针对", "痛点", "瓶颈", "解决", "优化", "重构", "引入", "缓解", "实现", "压测", "对比", "降低", "提升", "消除", "调度"] if w in text]
+    dense_char_len = len(re.sub(r"\s+", "", text))
+    has_evidence_chain = has_specific_metrics or (dense_char_len >= 85 and len(evidence_terms) >= 2)
+    stuffing_warning = False
+
     if is_top_tier:
-        tier = "L4"
-        tier_title = "L4 顶级自研 / AI Infra / 顶会SOTA"
-        diff_score = 96
-        diff_desc = "具备顶级技术壁垒与底层突破（识别到底层算子/分布式训练/顶会科研等核心创新），达到大厂 SSP / 顶尖核心团队直通车水准。"
-        upgrade_tip = "技术壁垒极高。建议重点梳理系统级架构权衡（如 GPU 访存局部性、分布式跨节点通信拓扑），准备应对首席架构师级别的深度面试追问。"
+        if not has_evidence_chain:
+            stuffing_warning = True
+            tier = "L2"
+            tier_title = "L2 疑似概念堆砌（缺乏细节佐证）"
+            diff_score = 60
+            diff_desc = "文本中出现了顶级技术词汇（如 vLLM/CUDA/顶会等），但缺少问题背景、实现细节与量化数据支撑，面试极易被深挖穿帮。"
+            upgrade_tip = "⚠️ 防注水警告：切勿仅罗列高深名词！请补全‘面临什么瓶颈 -> 采用了何种具体算子/架构改造 -> 改造前后性能指标对比（如 TTFT 降低 XX%、吞吐提升 XX 倍）’。"
+        else:
+            tier = "L4"
+            tier_title = "L4 顶级自研 / AI Infra / 顶会SOTA"
+            diff_score = 96
+            diff_desc = "具备顶级技术壁垒与底层突破（识别到底层算子/分布式训练/顶会科研等核心创新），达到大厂 SSP / 顶尖核心团队直通车水准。"
+            upgrade_tip = "技术壁垒极高。建议重点梳理系统级架构权衡（如 GPU 访存局部性、分布式跨节点通信拓扑），准备应对首席架构师级别的深度面试追问。"
     elif is_industrial:
-        tier = "L3"
-        tier_title = "L3 工业级落地 / 名校硬核实训"
-        diff_score = 88
-        diff_desc = "具备扎实工业级工程落地或名校硬核系统实现（覆盖关键复杂机制），在名企技术面试中具备强技术区分度。"
-        upgrade_tip = "项目具备良好技术深度。建议在简历中进一步丰富‘极限压测指标、性能瓶颈 Profiling 耗时拆解’，用更硬核的数据说话。"
+        if not has_evidence_chain:
+            stuffing_warning = True
+            tier = "L2"
+            tier_title = "L2 疑似概念堆砌（缺乏细节佐证）"
+            diff_score = 60
+            diff_desc = "识别到高并发或硬核实训词汇，但描述过于简略，缺少具体解决方案与性能数据支撑。"
+            upgrade_tip = "⚠️ 防注水警告：请补充针对痛点的具体落地细节与压测数据（如 QPS、P99 延迟或并发锁方案对比），否则面试官会质疑项目真实深度。"
+        else:
+            tier = "L3"
+            tier_title = "L3 工业级落地 / 名校硬核实训"
+            diff_score = 88
+            diff_desc = "具备扎实工业级工程落地或名校硬核系统实现（覆盖关键复杂机制），在名企技术面试中具备强技术区分度。"
+            upgrade_tip = "项目具备良好技术深度。建议在简历中进一步丰富‘极限压测指标、性能瓶颈 Profiling 耗时拆解’，用更硬核的数据说话。"
     elif is_tutorial or any(k in text for k in ["FGSM", "Streamlit", "大模型API", "GLM API", "智谱GLM"]):
         tier = "L2"
         tier_title = "L2 教程复现 / API包装应用"
@@ -175,17 +289,32 @@ def evaluate_single_project(proj: Dict[str, str], target_role: str = "数据与�
         diff_desc = "具备基本的开发链路，建议进一步深挖底层原理与性能调优环节。"
         upgrade_tip = "建议在项目中补充具体的技术难点攻坚过程与量化数据支撑。"
 
-    # 2. 真实性与可信度 (Authenticity & Anti-Fabrication)
-    has_github = bool(re.search(r"github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", text, re.I))
+    # 2. 真实性与可信度 (Authenticity & Live GitHub Anti-Fabrication)
+    has_github = _extract_github_owner_repo(text) is not None
     has_demo_url = bool(re.search(r"https?://[^\s]+", text))
-    has_specific_metrics = bool(re.search(r"\d+(?:\.\d+)?%|QPS\s*\d+|TPS\s*\d+|\d+\s*ms|提升\s*\d+|降低\s*\d+|\d+\s*万", text))
     has_problem_solution = any(w in text for w in ["针对", "痛点", "瓶颈", "解决", "优化", "重构", "引入", "缓解", "清洗与预处理"])
 
-    auth_score = 60
+    auth_score = 55
     auth_evidence = []
     if has_github:
-        auth_score += 25
-        auth_evidence.append("附带真实开源 GitHub 代码仓库")
+        if github_info and github_info.get("status") == "verified":
+            if github_info.get("is_empty_shell"):
+                auth_score -= 10
+                auth_evidence.append(f"⚠️ GitHub 仓库疑似空壳 ({github_info['size_kb']}KB)")
+            elif github_info.get("is_fork"):
+                auth_score += 5
+                auth_evidence.append(f"⚠️ GitHub 仓库为 Fork 项目 ({github_info['language']})")
+            else:
+                auth_score += 25
+                auth_evidence.append(
+                    f"GitHub 实测存活 · 原创 ({github_info['language']}, ★{github_info['stars']}, {github_info['size_kb']}KB)"
+                )
+        elif github_info and github_info.get("status") == "not_found":
+            auth_score -= 25
+            auth_evidence.append("❌ GitHub 链接实测 404 不存在（极高风险）")
+        else:
+            auth_score += 18
+            auth_evidence.append("已附带 GitHub 仓库链接（离线或限流暂未探活）")
     elif has_demo_url:
         auth_score += 15
         auth_evidence.append("附带在线演示/文档链接")
@@ -198,13 +327,19 @@ def evaluate_single_project(proj: Dict[str, str], target_role: str = "数据与�
         auth_score += 10
         auth_evidence.append("具备真实业务痛点分析与落地推导")
 
-    auth_score = min(100, auth_score)
+    if stuffing_warning:
+        auth_score -= 25
+        auth_evidence.append("⚠️ 疑似概念堆砌（缺细节证据链）")
+
+    auth_score = max(15, min(100, auth_score))
     if auth_score >= 85:
-        auth_level = "极高 (代码开源且数据翔实)"
+        auth_level = "极高 (实测开源且数据翔实)"
     elif auth_score >= 70:
-        auth_level = "良好 (有具体实现与数据支撑)"
+        auth_level = "良好 (有具体实现或开源支撑)"
+    elif auth_score >= 50:
+        auth_level = "一般 (缺乏代码地址或具体技术细节)"
     else:
-        auth_level = "一般 (缺乏代码地址与具体技术细节)"
+        auth_level = "存疑 (链接失效或疑似空洞堆砌)"
 
     # 3. 完成度 (Completeness & Full Lifecycle)
     lifecycle_found = []
@@ -214,31 +349,58 @@ def evaluate_single_project(proj: Dict[str, str], target_role: str = "数据与�
 
     comp_score = min(100, int((len(lifecycle_found) / 5.0) * 100) + 15)
 
-    # 4. 岗位匹配度 (Relevance)
-    relevance_score = 80
+    # 4. 岗位匹配度 (Relevance across 8 career tracks)
+    relevance_score = 78
     if "算法" in target_role or "数据" in target_role:
-        if any(w in text for w in ["PyTorch", "FGSM", "LLM", "FAISS", "对抗", "大模型", "爬虫", "数据清洗", "算法", "Streamlit"]):
+        if any(w in text for w in ["PyTorch", "FGSM", "LLM", "FAISS", "对抗", "大模型", "爬虫", "数据清洗", "算法", "Streamlit", "RAG", "CUDA", "Transformer", "AUC"]):
             relevance_score = 95
         elif any(w in text for w in ["Java", "Spring", "微服务"]):
             relevance_score = 65
     elif "后端" in target_role:
-        if any(w in text for w in ["Java", "Spring", "MySQL", "Redis", "微服务", "并发", "API", "Go"]):
+        if any(w in text for w in ["Java", "Spring", "MySQL", "Redis", "微服务", "并发", "API", "Go", "Golang", "Kafka", "网关", "Raft", "QPS"]):
             relevance_score = 95
         else:
             relevance_score = 70
     elif "前端" in target_role:
-        if any(w in text for w in ["Vue", "React", "HTML", "CSS", "TypeScript", "Streamlit", "前端", "页面"]):
+        if any(w in text for w in ["Vue", "React", "HTML", "CSS", "TypeScript", "Streamlit", "前端", "页面", "Vite", "Webpack"]):
             relevance_score = 95
         else:
             relevance_score = 65
+    elif "C++" in target_role or "嵌入式" in target_role:
+        if any(w in text for w in ["C++", "RTOS", "STM32", "ARM", "Linux", "CUDA", "内核", "驱动", "BusTub", "epoll", "DPDK", "CMake"]):
+            relevance_score = 95
+        else:
+            relevance_score = 68
+    elif "客户端" in target_role:
+        if any(w in text for w in ["Android", "iOS", "Kotlin", "Swift", "Flutter", "鸿蒙", "App", "音视频", "FFmpeg"]):
+            relevance_score = 95
+        else:
+            relevance_score = 68
+    elif "安全" in target_role:
+        if any(w in text for w in ["渗透", "漏洞", "WAF", "CTF", "对抗", "安全", "逆向", "审计", "RASP"]):
+            relevance_score = 95
+        else:
+            relevance_score = 68
+    elif "测试" in target_role or "运维" in target_role:
+        if any(w in text for w in ["测试", "JMeter", "Pytest", "Selenium", "Docker", "K8s", "Kubernetes", "CI/CD", "监控"]):
+            relevance_score = 95
+        else:
+            relevance_score = 70
+    elif "产品" in target_role:
+        if any(w in text for w in ["需求", "PRD", "原型", "用户增长", "A/B", "埋点", "Streamlit", "产品"]):
+            relevance_score = 92
+        else:
+            relevance_score = 72
 
     # Composite project quality score
-    proj_composite = int(diff_score * 0.30 + auth_score * 0.25 + comp_score * 0.25 + relevance_score * 0.20)
+    proj_composite = int(diff_score * 0.32 + auth_score * 0.28 + comp_score * 0.22 + relevance_score * 0.18)
 
-    # Append authenticity advice if missing link
-    if not has_github and not has_demo_url:
+    # Append authenticity advice if missing link or dead link
+    if github_info and github_info.get("status") == "not_found":
+        upgrade_tip += " ❌ 警告：检测到简历中的 GitHub 链接实测返回 404，请检查链接拼写或将仓库设为公开（Public）。"
+    elif not has_github and not has_demo_url and not stuffing_warning:
         upgrade_tip += " 另外建议在简历中附带公开可访问的 GitHub 仓库或在线 Demo 地址以增强工程可信度。"
-    elif not has_specific_metrics and tier in ["L2", "L3"]:
+    elif not has_specific_metrics and tier in ["L2", "L3"] and not stuffing_warning:
         upgrade_tip += " 另外建议补充具体的实验/压测数字（如延迟毫秒数、吞吐量或准确率变化），用数据支撑技术成果。"
 
     return {
@@ -254,17 +416,46 @@ def evaluate_single_project(proj: Dict[str, str], target_role: str = "数据与�
         "completeness_score": comp_score,
         "lifecycle_stages": lifecycle_found,
         "relevance_score": relevance_score,
+        "stuffing_warning": stuffing_warning,
+        "github_verification": github_info,
         "upgrade_tip": upgrade_tip
     }
 
 
-def evaluate_all_projects(text: str, target_role: str = "数据与算法") -> Dict[str, Any]:
-    """Extract and comprehensively evaluate all resume projects."""
+def evaluate_all_projects(
+    text: str,
+    target_role: str = "数据与算法",
+    verify_github: bool = True
+) -> Dict[str, Any]:
+    """Extract and comprehensively evaluate all resume projects with concurrent GitHub verification."""
     raw_projects = extract_project_blocks(text)
     if not raw_projects:
         raw_projects = [{"title": "核心技术项目", "raw_text": text}]
 
-    evaluated = [evaluate_single_project(p, target_role) for p in raw_projects]
+    github_infos: List[Optional[Dict[str, Any]]] = [None] * len(raw_projects)
+    if verify_github:
+        targets = {}
+        for idx, p in enumerate(raw_projects):
+            pair = _extract_github_owner_repo(p["raw_text"])
+            if pair:
+                targets[idx] = pair
+
+        if targets:
+            with ThreadPoolExecutor(max_workers=4) as executor:
+                future_map = {
+                    idx: executor.submit(verify_github_repo, owner, repo)
+                    for idx, (owner, repo) in targets.items()
+                }
+                for idx, fut in future_map.items():
+                    try:
+                        github_infos[idx] = fut.result(timeout=4.5)
+                    except Exception:
+                        github_infos[idx] = None
+
+    evaluated = [
+        evaluate_single_project(p, target_role=target_role, github_info=github_infos[idx])
+        for idx, p in enumerate(raw_projects)
+    ]
 
     avg_score = int(sum(p["composite_score"] for p in evaluated) / len(evaluated))
     avg_diff = int(sum(p["difficulty_score"] for p in evaluated) / len(evaluated))

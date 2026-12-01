@@ -13,7 +13,8 @@ import numpy as np
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
 from sklearn.ensemble import RandomForestClassifier
-from sklearn.metrics import classification_report, accuracy_score
+from sklearn.model_selection import StratifiedKFold
+from sklearn.metrics import classification_report, accuracy_score, f1_score
 from sklearn.metrics.pairwise import cosine_similarity
 import jieba
 
@@ -63,7 +64,7 @@ def train():
 
     print(f"Loaded {len(texts)} samples (Positive: {len(data['positive'])}, Negative: {len(data['negative'])})...")
 
-    # 1. TF-IDF Text Vectorizer (higher feature capacity to include algorithms & contests)
+    # 1. TF-IDF Text Vectorizer & Regularized Classifier
     vectorizer = TfidfVectorizer(
         tokenizer=jieba_tokenize,
         token_pattern=None,
@@ -72,14 +73,46 @@ def train():
         sublinear_tf=True
     )
     X_tfidf = vectorizer.fit_transform(texts)
+    X_struct = np.array([extract_structural_features(t) for t in texts])
 
-    # 2. Text Classifier (Logistic Regression)
-    text_clf = LogisticRegression(C=2.5, max_iter=400)
+    # 1.5 Stratified 5-Fold Cross Validation (Honest Out-Of-Fold Generalization)
+    skf = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
+    oof_probs = np.zeros(len(texts), dtype=float)
+    for train_idx, val_idx in skf.split(texts, labels):
+        fold_vec = TfidfVectorizer(
+            tokenizer=jieba_tokenize,
+            token_pattern=None,
+            min_df=1,
+            max_features=1500,
+            sublinear_tf=True
+        )
+        X_tr_text = fold_vec.fit_transform([texts[i] for i in train_idx])
+        X_va_text = fold_vec.transform([texts[i] for i in val_idx])
+
+        fold_text_clf = LogisticRegression(C=1.2, max_iter=400)
+        fold_text_clf.fit(X_tr_text, labels[train_idx])
+
+        fold_struct_clf = RandomForestClassifier(
+            n_estimators=60, random_state=42, max_depth=5, min_samples_leaf=2
+        )
+        fold_struct_clf.fit(X_struct[train_idx], labels[train_idx])
+
+        p_text = fold_text_clf.predict_proba(X_va_text)[:, 1]
+        p_struct = fold_struct_clf.predict_proba(X_struct[val_idx])[:, 1]
+        oof_probs[val_idx] = 0.5 * p_text + 0.5 * p_struct
+
+    oof_preds = (oof_probs >= 0.5).astype(int)
+    cv_acc = float(accuracy_score(labels, oof_preds))
+    cv_f1 = float(f1_score(labels, oof_preds))
+
+    # 2. Full Fit Classifiers for Production Inference
+    text_clf = LogisticRegression(C=1.2, max_iter=400)
     text_clf.fit(X_tfidf, labels)
 
-    # 3. Structural Feature Matrix & Classifier (Random Forest)
-    X_struct = np.array([extract_structural_features(t) for t in texts])
-    struct_clf = RandomForestClassifier(n_estimators=40, random_state=42, max_depth=5)
+    # 3. Structural Feature Classifier (Random Forest)
+    struct_clf = RandomForestClassifier(
+        n_estimators=60, random_state=42, max_depth=5, min_samples_leaf=2
+    )
     struct_clf.fit(X_struct, labels)
 
     # 4. Compute Positive Benchmark Centroids
@@ -114,10 +147,12 @@ def train():
     ensemble_preds = (ensemble_probs >= 0.5).astype(int)
 
     acc = accuracy_score(labels, ensemble_preds)
-    print("\n" + "="*50)
-    print(f"📊 模型训练完成！集成评估准确率 (Accuracy): {acc * 100:.2f}%")
-    print("="*50)
-    print(classification_report(labels, ensemble_preds, target_names=["缺陷/待优化", "优质/通关级"]))
+    print("\n" + "="*55)
+    print(f"📊 模型训练完成！5折交叉验证准确率 (CV Accuracy): {cv_acc * 100:.2f}% | CV F1: {cv_f1 * 100:.2f}%")
+    print(f"   全量训练集拟合准确率 (Train Accuracy): {acc * 100:.2f}%")
+    print("="*55)
+    print("【5折交叉验证 Out-Of-Fold 评估报告】")
+    print(classification_report(labels, oof_preds, target_names=["缺陷/待优化", "优质/通关级"]))
 
     # 6. Feature Importance / Vocabulary weights
     vocab = np.array(vectorizer.get_feature_names_out())
@@ -140,7 +175,14 @@ def train():
         "campus_centroid": campus_centroid,
         "social_centroid": social_centroid,
         "vocab": vocab.tolist(),
-        "coefs": coefs.tolist()
+        "coefs": coefs.tolist(),
+        "metrics": {
+            "sample_count": len(texts),
+            "positive_count": len(data["positive"]),
+            "negative_count": len(data["negative"]),
+            "cv_accuracy": round(cv_acc * 100, 1),
+            "cv_f1": round(cv_f1 * 100, 1)
+        }
     }
     os.makedirs(os.path.join("app", "models"), exist_ok=True)
     out_model_file = os.path.join("app", "models", "quality_model.joblib")

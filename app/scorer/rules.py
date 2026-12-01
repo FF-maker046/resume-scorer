@@ -9,47 +9,72 @@ from typing import Dict, List, Any
 SKILL_CATEGORIES = {
     "后端开发": [
         "Java", "Spring", "SpringBoot", "Spring Boot", "MyBatis", "Python", "FastAPI", "Django", "Flask",
-        "Golang", "Go", "C++", "C#", "Linux", "MySQL", "PostgreSQL", "Redis", "Kafka", "RabbitMQ",
-        "Docker", "Kubernetes", "K8s", "微服务", "RPC", "gRPC", "Nginx", "Netty", "JVM", "RESTful", "Elasticsearch"
+        "Golang", "Go", "Linux", "MySQL", "PostgreSQL", "Redis", "Kafka", "RabbitMQ", "RocketMQ",
+        "Docker", "Kubernetes", "K8s", "微服务", "RPC", "gRPC", "Nginx", "Netty", "JVM", "RESTful",
+        "Elasticsearch", "ClickHouse", "Doris", "Seata", "Etcd", "Prometheus", "Grafana"
     ],
     "前端开发": [
         "HTML", "CSS", "JavaScript", "TypeScript", "ES6", "React", "Vue", "Vue3", "Angular",
         "Webpack", "Vite", "Tailwind", "Less", "Sass", "Node.js", "Next.js", "Nuxt", "Pinia", "Redux",
-        "小程序", "微信小程序", "响应式", "Canvas", "ECharts"
+        "小程序", "微信小程序", "响应式", "Canvas", "ECharts", "WebGL", "Three.js"
     ],
     "数据与算法": [
         "机器学习", "深度学习", "NLP", "自然语言处理", "计算机视觉", "CV", "PyTorch", "TensorFlow", "scikit-learn",
-        "Sklearn", "Pandas", "NumPy", "Spark", "Flink", "Hadoop", "Hive", "SQL", "特征工程",
-        "数据挖掘", "数据分析", "推荐系统", "大模型", "LLM", "Prompt", "Transformer", "BERT"
+        "Sklearn", "Pandas", "NumPy", "Matplotlib", "Spark", "Flink", "Hadoop", "Hive", "SQL", "特征工程",
+        "数据挖掘", "数据分析", "推荐系统", "大模型", "LLM", "RAG", "FAISS", "Milvus", "LoRA", "LangChain",
+        "vLLM", "TensorRT", "CUDA", "Triton", "Prompt", "Transformer", "BERT", "XGBoost", "LightGBM"
+    ],
+    "C++与嵌入式": [
+        "C++", "C语言", "STL", "CMake", "GDB", "Makefile", "嵌入式", "RTOS", "FreeRTOS", "STM32", "ARM",
+        "FPGA", "DSP", "CAN总线", "SPI", "I2C", "DMA", "驱动开发", "内核开发", "epoll", "io_uring", "DPDK", "eBPF"
+    ],
+    "客户端开发": [
+        "Android", "Kotlin", "iOS", "Swift", "Objective-C", "Flutter", "React Native", "Jetpack",
+        "NDK", "JNI", "ArkTS", "鸿蒙", "HarmonyOS", "音视频", "FFmpeg", "OpenGL", "Metal"
+    ],
+    "网络安全": [
+        "渗透测试", "漏洞挖掘", "Web安全", "二进制安全", "逆向工程", "PWN", "CTF", "WAF", "IDS",
+        "RASP", "BurpSuite", "SQL注入", "XSS", "CSRF", "代码审计", "应急响应", "内网渗透", "ATT&CK"
     ],
     "测试与运维": [
-        "测试用例", "Selenium", "Pytest", "Postman", "CI/CD", "Jenkins", "Git", "GitHub", "GitLab",
-        "自动化测试", "单元测试", "接口测试", "性能测试", "JMeter", "Prometheus", "Grafana", "Shell", "Ansible"
+        "测试用例", "Selenium", "Playwright", "Pytest", "Postman", "CI/CD", "Jenkins", "Git", "GitHub", "GitLab",
+        "自动化测试", "单元测试", "接口测试", "性能测试", "JMeter", "Shell", "Ansible", "Terraform", "K8s"
     ],
     "产品与运营": [
         "产品设计", "需求分析", "流程图", "Axure", "Figma", "原型设计", "用户调研", "竞品分析",
-        "A/B测试", "敏捷开发", "Scrum", "PRD", "用户增长", "埋点分析"
+        "A/B测试", "敏捷开发", "Scrum", "PRD", "用户增长", "埋点分析", "漏斗分析"
     ]
 }
 
 # Strong action verbs common in high-quality resumes
 ACTION_VERBS = [
-    "负责", "主导", "核心", "搭建", "设计", "重构", "优化", "研发", "实现", "开发",
-    "推进", "落地", "提升", "降低", "突破", "上线", "解决", "统筹", "协同", "主推"
+    "负责", "主导", "独立", "搭建", "设计", "重构", "优化", "研发", "实现", "开发",
+    "推进", "落地", "提升", "降低", "突破", "上线", "解决", "统筹", "自研", "攻坚", "封装"
 ]
 
-# Quantified metric patterns (numbers with metrics)
+# Weak/passive phrasing for line annotation
+WEAK_ACTION_PHRASES = [
+    "参与了", "协助", "了解", "做过", "配合", "帮忙", "平时", "简单的", "初步了解"
+]
+
+# Quantified metric patterns strictly representing performance, business, or academic outcomes
 QUANT_PATTERNS = [
-    r"\d+(?:\.\d+)?%",               # 30%, 99.9%, 2.67%
-    r"\d+(?:\.\d+)?\s*(?:倍|折)",      # 2倍, 1.5倍
-    r"\d+(?:\.\d+)?\s*(?:万|千|亿)",   # 10万, 500千
-    r"\d+\s*(?:ms|毫秒|s|秒)",        # 50ms, 200毫秒
-    r"\bQPS\s*(?:达|达到|突破)?\s*\d+", # QPS 1000
-    r"\d+\s*(?:个|项|人|篇|套|名|行|次|周|天|月|年|轮|门)", # 5项, 20人, 5个, 2周
-    r"GPA[：:]\s*\d+(?:\.\d+)?\s*/\s*\d+(?:\.\d+)?", # GPA: 4.14/5.00
-    r"(?:前|TOP|Top|top)\s*\d+(?:\.\d+)?%?",        # 前2.67%, TOP250
-    r"(?:一|二|三|特)等奖",                         # 三等奖
-    r"(?:提升|降低|减少|增长|缩短|节省|突破|承载|交付)\s*\d+", # 提升20
+    r"(?<!TOP)(?<!top)\b\d+(?:\.\d+)?%",                              # 30%, 99.9%, 2.67%
+    r"\d+(?:\.\d+)?\s*(?:倍|x|X)\b",                                  # 2.6倍, 3x
+    r"(?:日均|峰值|承载|吞吐|流水|用户|数据量?|样本|Stars?|commits?)\s*\d+(?:\.\d+)?\s*(?:万|千|亿|\+)?", # 日均500万, Stars 1400+
+    r"\d+\s*(?:ms|毫秒|μs|us)\b",                                     # 35ms, 1.2ms
+    r"\b(?:QPS|TPS|P99|P95|TTFT|AUC|F1|NDCG|SLA)\s*(?:达|达到|突破|至|为|提升至|降低至|约)?\s*\d+(?:\.\d+)?%?",
+    r"GPA[：:]\s*\d+(?:\.\d+)?\s*/\s*\d+(?:\.\d+)?",                   # GPA: 4.14/5.00
+    r"(?:专业|年级|排名|成绩)?(?:前|Top|TOP)\s*\d+(?:\.\d+)?%",        # 前2.67%, Top 5%
+    r"(?:提升|降低|减少|增长|缩短|节省|压缩|突破|加速|提高)\s*(?:约|了|至|达)?\s*\d+(?:\.\d+)?(?:%|倍|ms|毫秒|秒|万|千)?"
+]
+
+# Non-business noise numbers (dates, project template numbers like TOP250, durations, team size)
+QUANT_NOISE_PATTERNS = [
+    r"(?:TOP|top)250",
+    r"\b20[12]\d[\.\-/年]\d{1,2}",
+    r"(?:一|两|三|四|\d+)\s*(?:周|天|个月|年)内?(?:完成|实现|开发|自学)?",
+    r"\d+\s*人(?:小组|团队)",
 ]
 
 
@@ -82,15 +107,15 @@ def evaluate_contact(text: str) -> Dict[str, Any]:
 
 
 def evaluate_sections(text: str) -> Dict[str, Any]:
-    """Check whether core resume sections exist."""
+    """Check whether core resume sections exist (independently isolating work/internship from self-eval)."""
     section_patterns = {
         "基本信息": [r"基本信息", r"个人信息", r"个人资料", r"求职意向", r"籍贯", r"出生年月", r"姓\s*名", r"联系方式"],
         "教育背景": [r"教育背景", r"教育经历", r"学历", r"毕业院校", r"本科", r"硕士", r"博士", r"大学", r"学院"],
         "专业技能": [r"专业技能", r"技能清单", r"技能特长", r"IT技能", r"掌握技术", r"技术栈", r"编程语言"],
-        "项目经历": [r"项目经历", r"项目经验", r"项目介绍", r"主要项目", r"核心项目", r"开发经历"],
-        "实践与实习": [
-            r"工作经历", r"工作经验", r"实习经历", r"实习经验", r"任职经历", r"职业经历",
-            r"获奖证书", r"荣誉奖项", r"竞赛获奖", r"自我评价", r"校园经历"
+        "项目经历": [r"项目经历", r"项目经验", r"项目介绍", r"主要项目", r"核心项目", r"学术代表作", r"开发经历"],
+        "实习与工作": [
+            r"工作经历", r"工作经验", r"工作背景", r"实习经历", r"实习经验", r"任职经历", r"职业经历",
+            r"实习生", r"研发工程师", r"算法工程师", r"技术专家"
         ]
     }
 
@@ -113,8 +138,16 @@ def evaluate_sections(text: str) -> Dict[str, Any]:
     }
 
 
+def _has_business_quant(line: str) -> bool:
+    """Check if a line has meaningful quantitative metrics after masking non-business numeric noise."""
+    cleaned = line
+    for npat in QUANT_NOISE_PATTERNS:
+        cleaned = re.sub(npat, " ", cleaned, flags=re.IGNORECASE)
+    return any(re.search(p, cleaned, re.IGNORECASE) for p in QUANT_PATTERNS)
+
+
 def evaluate_quantification(text: str) -> Dict[str, Any]:
-    """Check STAR quantification: numbers, metrics, and action verbs."""
+    """Check STAR quantification: meaningful business metrics and strong action verbs."""
     lines = [line.strip() for line in text.split("\n") if len(line.strip()) > 8]
     if not lines:
         lines = [text]
@@ -124,7 +157,7 @@ def evaluate_quantification(text: str) -> Dict[str, Any]:
     star_sentences = []
 
     for line in lines:
-        has_quant = any(re.search(p, line) for p in QUANT_PATTERNS)
+        has_quant = _has_business_quant(line)
         has_action = any(v in line for v in ACTION_VERBS)
 
         if has_quant:
@@ -138,8 +171,6 @@ def evaluate_quantification(text: str) -> Dict[str, Any]:
     action_count = len(action_hits)
     star_count = len(star_sentences)
 
-    # Scoring algorithm:
-    # Action verbs score up to 40, Quantified metrics score up to 40, STAR combo scores up to 20
     action_score = min(40, action_count * 8)
     quant_score = min(40, quant_count * 10)
     star_score = min(20, star_count * 10)
@@ -152,6 +183,139 @@ def evaluate_quantification(text: str) -> Dict[str, Any]:
         "star_count": star_count,
         "sample_star": star_sentences[:3]
     }
+
+
+T1_COMPANIES = [
+    "字节跳动", "腾讯", "阿里巴巴", "阿里云", "蚂蚁集团", "美团", "百度", "华为", "京东", "拼多多",
+    "网易", "快手", "米哈游", "小红书", "商汤", "智谱", "DeepSeek", "月之暗面", "MiniMax",
+    "Google", "Microsoft", "Meta", "Amazon", "NVIDIA", "Apple", "OpenAI", "头部互联网", "独角兽"
+]
+T2_COMPANIES = [
+    "携程", "滴滴", "B站", "哔哩哔哩", "得物", "大疆", "蔚来", "理想", "小鹏", "比亚迪",
+    "招商银行", "招银网络", "中兴", "科大讯飞", "海康威视", "金山", "WPS", "猿辅导", "作业帮", "知名互联网"
+]
+
+
+def evaluate_internships(text: str) -> Dict[str, Any]:
+    """Independently evaluate internship & work experience quality and company tier."""
+    # Detect internship or work section / lines
+    intern_sec = re.search(
+        r"(?:【?\s*(?:工作与实习经历|工作经历|实习经历|工作背景|工作经验|实习经验)\s*】?)([\s\S]*?)(?=【?\s*(?:教育背景|专业技能|项目经历|获奖证书|荣誉奖项|自我评价)\s*】?|$)",
+        text
+    )
+    intern_block = intern_sec.group(1).strip() if intern_sec else ""
+    has_work_role_line = bool(re.search(
+        r"\d{4}[\.\-/]\d{2}\s*[-~至到]\s*(?:\d{4}[\.\-/]\d{2}|至今)[^\n]*(?:公司|实验室|研究院|科技|平台|部门|实习生|工程师|专家)",
+        text
+    ))
+    has_internship = bool((intern_block and len(intern_block) > 25) or has_work_role_line)
+
+    matched_t1 = [c for c in T1_COMPANIES if re.search(re.escape(c), text, re.I)]
+    matched_t2 = [c for c in T2_COMPANIES if re.search(re.escape(c), text, re.I)]
+
+    # Check if there's core engineering impact inside internship/work text
+    eval_target = intern_block if intern_block else text
+    has_core_impact = any(k in eval_target for k in ["主导", "独立负责", "重构", "架构", "QPS", "TPS", "优化", "上线", "核心"])
+
+    if not has_internship:
+        return {
+            "has_internship": False,
+            "tier": "NONE",
+            "tier_label": "暂无实习/企业工作经历",
+            "score": 55,
+            "companies": [],
+            "summary": "简历中暂未检测到正式企业实习或全职工作经历。",
+            "advice": "对于校招与实习求职，一段垂直岗位的企业研发/算法实习能带来极大加分。在补充实习前，务必把开源项目深度与压测/实验数据打磨到工业级水准。"
+        }
+
+    if matched_t1:
+        tier = "T1"
+        tier_label = "T1 一线大厂 / 顶尖AI团队背书"
+        score = 98 if has_core_impact else 92
+        companies = matched_t1
+        summary = f"具备顶级科技企业/头部团队经历（{', '.join(companies[:3])}），在大厂简历初筛中通过率极高。"
+        advice = "企业背书已属顶尖，面试时重点准备你在实习期间独立承担模块的技术深挖与线上故障复盘。"
+    elif matched_t2:
+        tier = "T2"
+        tier_label = "T2 知名企业 / 上市大厂历练"
+        score = 88 if has_core_impact else 82
+        companies = matched_t2
+        summary = f"具备知名企业正式研发或算法实践背景（{', '.join(companies[:3])}），工程规范性有保障。"
+        advice = "建议在实习描述中进一步突出个人主导的量化收益（如接口耗时降低比例、QPS/准确率提升）。"
+    else:
+        tier = "T3"
+        tier_label = "T3 常规企业 / 校内工程实践"
+        score = 78 if has_core_impact else 70
+        companies = []
+        summary = "检测到工程/研发工作或实习经历，具备基础职场协作与线上交付经验。"
+        advice = "普通企业经历若只写日常需求开发区分度有限，建议聚焦其中最具难度的性能瓶颈或业务痛点展开 STAR 量化描述。"
+
+    return {
+        "has_internship": True,
+        "tier": tier,
+        "tier_label": tier_label,
+        "score": score,
+        "companies": companies,
+        "summary": summary,
+        "advice": advice
+    }
+
+
+def annotate_resume_lines(text: str) -> List[Dict[str, Any]]:
+    """Generate line-by-line red/yellow/green diagnostic highlights for original resume inspection."""
+    annotations = []
+    lines = [l.strip() for l in text.split("\n") if l.strip()]
+
+    toy_pat = re.compile(r"(?:图书|学生|员工|宿舍|教务|选课|成绩|超市|酒店|仓库)?信息管理系统|豆瓣.*TOP250|简单爬虫|待办|todolist|计算器|贪吃蛇", re.I)
+    t4_pat = re.compile(r"蓝桥杯.*(?:省三|省级三等奖)|优秀奖")
+
+    for idx, line in enumerate(lines, 1):
+        level = "neutral"
+        tag = ""
+        tip = ""
+
+        has_quant = _has_business_quant(line)
+        has_action = any(v in line for v in ACTION_VERBS)
+        has_weak = any(w in line for w in WEAK_ACTION_PHRASES)
+
+        if toy_pat.search(line):
+            level = "danger"
+            tag = "低区分度模板项目"
+            tip = "该类项目同质化极高，建议弱化展示或重构为高并发/反爬/分布式ETL等进阶工程方案。"
+        elif t4_pat.search(line):
+            level = "danger"
+            tag = "低权重普及奖项"
+            tip = "蓝桥杯省三在大厂初筛中几乎不加分，建议缩减版面，突出高绩点与核心开源项目。"
+        elif has_weak and len(line) > 16:
+            level = "warning"
+            tag = "被动/弱动词表达"
+            tip = "避免使用「参与了/协助/了解/做过」，建议改写为：「独立负责 XX 模块设计与实现，通过 XX 方案使性能提升 XX%」。"
+        elif has_quant and has_action:
+            level = "good"
+            tag = "STAR 黄金量化句"
+            tip = "同时包含主动行动词与可验证业务/性能量化指标，是面试官最青睐的简历写法。"
+        elif re.search(r"GPA[：:]\s*(?:3\.[7-9]|4\.[0-9])|前\s*\d+(?:\.\d+)?%|Top\s*\d+(?:\.\d+)?%", line, re.I):
+            level = "good"
+            tag = "优异学术背书"
+            tip = "极佳的成绩与专业排位证明，具备很强的学习自驱力背书。"
+        elif re.search(r"github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", line, re.I):
+            level = "good"
+            tag = "开源代码凭证"
+            tip = "附带开源仓库链接显著提升真实性，建议保持仓库 README 图文清晰并持续提交。"
+        elif re.search(r"^(?:描述|职责|内容|[*]|\-|•)", line) and len(line) > 28 and not has_quant:
+            level = "warning"
+            tag = "缺少量化数据支撑"
+            tip = "这段描述偏纯文字叙述，建议补充具体技术指标（如：准确率变化、响应耗时 ms、吞吐 QPS 或数据集规模）。"
+
+        annotations.append({
+            "line_no": idx,
+            "text": line,
+            "level": level,
+            "tag": tag,
+            "tip": tip
+        })
+
+    return annotations
 
 
 def evaluate_readability_and_length(text: str) -> Dict[str, Any]:
@@ -305,13 +469,15 @@ def evaluate_competitions(text: str) -> List[Dict[str, Any]]:
 
 
 def run_rule_evaluation(text: str) -> Dict[str, Any]:
-    """Run all rule engines and generate structured diagnostics & suggestions."""
+    """Run all rule engines and generate structured diagnostics, internship analysis, annotations & suggestions."""
     contact = evaluate_contact(text)
     sections = evaluate_sections(text)
     quant = evaluate_quantification(text)
     readability = evaluate_readability_and_length(text)
     skills = extract_skills(text)
     competitions = evaluate_competitions(text)
+    internships = evaluate_internships(text)
+    annotations = annotate_resume_lines(text)
 
     # Diagnostic suggestions
     suggestions: List[Dict[str, str]] = []
@@ -340,7 +506,7 @@ def run_rule_evaluation(text: str) -> Dict[str, Any]:
     if sections["missing"]:
         for sec in sections["missing"]:
             suggestions.append({
-                "type": "warning" if "实践" in sec else "error",
+                "type": "warning" if "实习" in sec else "error",
                 "title": f"建议补充「{sec}」模块",
                 "desc": f"标准简历应具备清晰的板块标题，检测到未包含明显的「{sec}」，补充后可让经历更具说服力。"
             })
@@ -348,21 +514,35 @@ def run_rule_evaluation(text: str) -> Dict[str, Any]:
         suggestions.append({
             "type": "success",
             "title": "简历核心架构完整",
-            "desc": f"已完整覆盖基本信息、教育背景、专业技能、项目经历与实践模块等核心板块。"
+            "desc": "已完整覆盖基本信息、教育背景、专业技能、项目经历与实习/工作模块等核心板块。"
+        })
+
+    # 2.5 Internships diagnostic
+    if internships["has_internship"]:
+        suggestions.append({
+            "type": "success" if internships["tier"] in ("T1", "T2") else "suggestion",
+            "title": f"实习与工作背书 ({internships['tier_label']})",
+            "desc": f"{internships['summary']} {internships['advice']}"
+        })
+    else:
+        suggestions.append({
+            "type": "warning",
+            "title": "暂无垂直实习经历背书",
+            "desc": f"{internships['summary']} {internships['advice']}"
         })
 
     # 3. Quantification & STAR
     if quant["quant_count"] < 2:
         suggestions.append({
             "type": "error",
-            "title": "成果缺乏数字化量化指标",
-            "desc": "项目中缺乏具体的数字支撑（如：提升XX%、缩短XXms、承载XX用户等）。建议采用 STAR 法则，多用量化数据突出业务价值。"
+            "title": "业务成果缺乏严格数字化量化指标",
+            "desc": "剔除日期/团队人数等常规数字后，项目中缺乏具体的性能或业务收益支撑（如：提升XX%、延迟缩短XXms、QPS提升至XX）。建议采用 STAR 法则补充量化数据。"
         })
     elif quant["quant_count"] < 4:
         suggestions.append({
             "type": "suggestion",
-            "title": "建议进一步增加量化成果",
-            "desc": "已检测到部分量化数据，但在核心项目经历中可进一步增加比例、耗时、收益等量化说明。"
+            "title": "建议进一步增加核心成果量化数据",
+            "desc": "已检测到部分有效量化数据，但在核心项目经历中可进一步补充对比基线（优化前 vs 优化后）。"
         })
 
     if quant["action_count"] < 3:
@@ -442,5 +622,7 @@ def run_rule_evaluation(text: str) -> Dict[str, Any]:
         "readability": readability,
         "skills": skills,
         "competitions": competitions,
+        "internships": internships,
+        "annotations": annotations,
         "suggestions": suggestions
     }

@@ -128,11 +128,30 @@
             </div>
           </div>
 
-          <!-- Submit Button -->
-          <button id="btnSubmit" class="mt-5 w-full py-3 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-sm shadow-md shadow-indigo-200 transition flex items-center justify-center gap-2">
+          <!-- Submit & Options -->
+          <div class="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
+            <label class="flex items-center gap-2 cursor-pointer text-slate-600 select-none">
+              <input id="chkVerifyGithub" type="checkbox" checked class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" />
+              <span>开启 GitHub 仓库实时探活防伪</span>
+            </label>
+            <span class="text-[10px] text-slate-400">4.0s 超时自动降级</span>
+          </div>
+
+          <button id="btnSubmit" class="mt-4 w-full py-3 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-sm shadow-md shadow-indigo-200 transition flex items-center justify-center gap-2">
             <i class="fa-solid fa-bolt"></i>
             <span>开始多维度评分</span>
           </button>
+        </div>
+
+        <!-- History Comparison Card (localStorage) -->
+        <div id="historyCard" class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 hidden">
+          <div class="flex items-center justify-between mb-3">
+            <h4 class="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+              <i class="fa-solid fa-clock-rotate-left text-indigo-500"></i> 历史修改对比记录
+            </h4>
+            <button id="btnClearHistory" type="button" class="text-[11px] text-slate-400 hover:text-rose-500 transition">清空记录</button>
+          </div>
+          <div id="historyList" class="space-y-2 max-h-60 overflow-y-auto pr-1"></div>
         </div>
       </div>
 
@@ -162,9 +181,10 @@
                   <span id="scoreNumber" class="text-6xl font-black text-indigo-600 tracking-tight">--</span>
                   <span class="text-slate-400 text-xl font-medium">/ 100</span>
                 </div>
-                <div class="mt-3 flex items-center gap-2">
+                <div class="mt-3 flex flex-wrap items-center gap-2">
                   <span id="gradeBadge" class="px-2.5 py-0.5 rounded-md text-xs font-black bg-indigo-100 text-indigo-700">等级 A</span>
                   <span id="gradeLevel" class="text-xs font-medium text-slate-600">良好 (通过率较高)</span>
+                  <span id="scoreDiffBadge" class="hidden px-2 py-0.5 rounded-full text-[11px] font-bold"></span>
                 </div>
                 <p id="resumeMeta" class="text-xs text-slate-400 mt-3">有效字数: -- 字</p>
               </div>
@@ -236,7 +256,7 @@
               </div>
             </div>
 
-            <!-- Signal tags -->
+            <!-- Signal tags & Model Metrics -->
             <div class="space-y-2 pt-2 border-t border-slate-100 text-xs">
               <div class="flex flex-wrap items-center gap-1.5">
                 <span class="text-emerald-700 font-semibold text-[11px]">正向高分特征词:</span>
@@ -246,7 +266,20 @@
                 <span class="text-rose-600 font-semibold text-[11px]">被动/需注意表达:</span>
                 <div id="mlNegSignals" class="flex flex-wrap gap-1"></div>
               </div>
+              <p id="mlCvMetrics" class="text-[10px] text-slate-400 pt-1"></p>
             </div>
+          </div>
+
+          <!-- Internship Tier Evaluation Card -->
+          <div id="internCard" class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
+            <div class="flex items-center justify-between mb-2">
+              <h4 class="text-sm font-bold text-slate-800 flex items-center gap-2">
+                <i class="fa-solid fa-briefcase text-sky-600"></i> 实习与工作经历含金量诊断
+              </h4>
+              <span id="internTierBadge" class="px-2.5 py-0.5 rounded-md text-xs font-bold border"></span>
+            </div>
+            <p id="internSummary" class="text-xs text-slate-700 mb-1.5 font-medium"></p>
+            <p id="internAdvice" class="text-xs text-slate-500 leading-relaxed"></p>
           </div>
 
           <!-- Skills Extracted -->
@@ -316,6 +349,26 @@
             </div>
           </div>
 
+          <!-- Original Resume Highlight Annotations -->
+          <div id="annotationsCard" class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <div>
+                <h4 class="text-sm font-bold text-slate-800 flex items-center gap-2">
+                  <i class="fa-solid fa-highlighter text-emerald-600"></i> 简历原文逐行高亮批注
+                </h4>
+                <p class="text-[11px] text-slate-500 mt-0.5">绿色：STAR 黄金量化/学术开源亮点 · 黄色：弱动词或缺量化 · 红色：模板课设/低权重预警</p>
+              </div>
+              <div class="flex bg-slate-100 p-0.5 rounded-lg text-[11px] font-medium">
+                <button type="button" onclick="filterAnnotations('all')" id="annTabAll" class="px-2 py-1 rounded bg-white text-slate-800 shadow-sm">全部</button>
+                <button type="button" onclick="filterAnnotations('issues')" id="annTabIssues" class="px-2 py-1 rounded text-slate-500 hover:text-slate-800">仅看需优化</button>
+                <button type="button" onclick="filterAnnotations('good')" id="annTabGood" class="px-2 py-1 rounded text-slate-500 hover:text-slate-800">仅看高分亮点</button>
+              </div>
+            </div>
+            <div id="annotationsList" class="space-y-1.5 max-h-96 overflow-y-auto pr-1 text-xs">
+              <!-- Dynamically populated -->
+            </div>
+          </div>
+
           <!-- Suggestions & Action Items -->
           <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
             <h4 class="text-sm font-bold text-slate-800 flex items-center gap-2 mb-4">
@@ -343,6 +396,65 @@
   <script>
     let radarChartInstance = null;
     let selectedFile = null;
+    let currentAnnotations = [];
+    let currentAnnFilter = 'all';
+    const HISTORY_KEY = 'resume_scorer_history_v2';
+
+    function escapeHtml(str) {
+      if (str === null || str === undefined) return '';
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function loadHistory() {
+      try {
+        return JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]');
+      } catch (e) {
+        return [];
+      }
+    }
+
+    function renderHistoryPanel() {
+      const history = loadHistory();
+      const card = document.getElementById('historyCard');
+      const list = document.getElementById('historyList');
+      if (!history.length) {
+        card.classList.add('hidden');
+        return;
+      }
+      card.classList.remove('hidden');
+      list.innerHTML = history.map((item, idx) => {
+        const diff = idx < history.length - 1 ? item.overall - history[idx + 1].overall : null;
+        let diffHtml = '';
+        if (diff !== null) {
+          if (diff > 0) diffHtml = `<span class="text-emerald-600 font-bold">+${diff}↑</span>`;
+          else if (diff < 0) diffHtml = `<span class="text-rose-600 font-bold">${diff}↓</span>`;
+          else diffHtml = `<span class="text-slate-400">持平</span>`;
+        }
+        return `
+          <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-100 flex items-center justify-between text-xs">
+            <div class="min-w-0 pr-2">
+              <p class="font-semibold text-slate-700 truncate">${escapeHtml(item.label)}</p>
+              <p class="text-[10px] text-slate-400">${escapeHtml(item.time)} · 项目 ${item.projScore}分</p>
+            </div>
+            <div class="text-right shrink-0">
+              <span class="font-black text-indigo-600 text-sm">${item.overall}分</span>
+              <span class="text-[10px] ml-1">${diffHtml}</span>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    document.getElementById('btnClearHistory').addEventListener('click', () => {
+      localStorage.removeItem(HISTORY_KEY);
+      renderHistoryPanel();
+    });
+    renderHistoryPanel();
 
     function switchTab(mode) {
       const tabText = document.getElementById('tabText');
@@ -448,6 +560,8 @@
       if (modeRadio) {
         formData.append('mode', modeRadio.value);
       }
+      const verifyGithub = document.getElementById('chkVerifyGithub')?.checked ?? true;
+      formData.append('verify_github', verifyGithub ? 'true' : 'false');
 
       try {
         const response = await fetch('/api/score', {
@@ -461,7 +575,10 @@
         }
 
         const result = await response.json();
-        renderResults(result);
+        const label = (isFileMode && selectedFile)
+          ? selectedFile.name
+          : (textVal.trim().split('\n')[0] || '文本评测').slice(0, 22);
+        renderResults(result, label);
       } catch (error) {
         alert('评分错误: ' + error.message);
       } finally {
@@ -470,17 +587,101 @@
       }
     });
 
-    function renderResults(data) {
+    function filterAnnotations(filterType) {
+      currentAnnFilter = filterType;
+      ['All', 'Issues', 'Good'].forEach(k => {
+        const btn = document.getElementById('annTab' + k);
+        if (btn) btn.className = 'px-2 py-1 rounded text-slate-500 hover:text-slate-800';
+      });
+      const activeKey = filterType === 'issues' ? 'Issues' : (filterType === 'good' ? 'Good' : 'All');
+      const activeBtn = document.getElementById('annTab' + activeKey);
+      if (activeBtn) activeBtn.className = 'px-2 py-1 rounded bg-white text-slate-800 shadow-sm';
+      renderAnnotationsList();
+    }
+
+    function renderAnnotationsList() {
+      const list = document.getElementById('annotationsList');
+      const filtered = currentAnnotations.filter(a => {
+        if (currentAnnFilter === 'issues') return a.level === 'warning' || a.level === 'danger';
+        if (currentAnnFilter === 'good') return a.level === 'good';
+        return true;
+      });
+      if (!filtered.length) {
+        list.innerHTML = '<div class="py-4 text-center text-slate-400">当前筛选条件下暂无对应行</div>';
+        return;
+      }
+      list.innerHTML = filtered.map(a => {
+        let rowCls = 'bg-slate-50/50 border-slate-100 text-slate-700';
+        let tagCls = '';
+        if (a.level === 'good') {
+          rowCls = 'bg-emerald-50/70 border-emerald-200 text-slate-800';
+          tagCls = 'bg-emerald-100 text-emerald-800 border-emerald-200';
+        } else if (a.level === 'warning') {
+          rowCls = 'bg-amber-50/70 border-amber-200 text-slate-800';
+          tagCls = 'bg-amber-100 text-amber-800 border-amber-200';
+        } else if (a.level === 'danger') {
+          rowCls = 'bg-rose-50/70 border-rose-200 text-slate-800';
+          tagCls = 'bg-rose-100 text-rose-800 border-rose-200';
+        }
+        return `
+          <div class="p-2 rounded-lg border ${rowCls}">
+            <div class="flex items-start justify-between gap-2">
+              <span class="leading-relaxed break-all"><span class="text-slate-400 font-mono mr-1.5">${a.line_no}.</span>${escapeHtml(a.text)}</span>
+              ${a.tag ? `<span class="shrink-0 px-1.5 py-0.5 rounded text-[10px] font-bold border ${tagCls}">${escapeHtml(a.tag)}</span>` : ''}
+            </div>
+            ${a.tip ? `<p class="mt-1 text-[11px] text-slate-600 pl-4 border-l-2 border-slate-300">${escapeHtml(a.tip)}</p>` : ''}
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderResults(data, historyLabel = '简历评测') {
       document.getElementById('emptyState').classList.add('hidden');
       const container = document.getElementById('resultsContainer');
       container.classList.remove('hidden');
+
+      // 0. Save history & compute delta against previous attempt
+      const prevHistory = loadHistory();
+      const prevLatest = prevHistory.length ? prevHistory[0] : null;
+      const diffBadge = document.getElementById('scoreDiffBadge');
+      if (prevLatest) {
+        const diff = data.overall.overall_score - prevLatest.overall;
+        diffBadge.classList.remove('hidden');
+        if (diff > 0) {
+          diffBadge.className = 'px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-700';
+          diffBadge.textContent = `较上次 +${diff} 分 ↑`;
+        } else if (diff < 0) {
+          diffBadge.className = 'px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 text-rose-700';
+          diffBadge.textContent = `较上次 ${diff} 分 ↓`;
+        } else {
+          diffBadge.className = 'px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600';
+          diffBadge.textContent = '与上次持平';
+        }
+      } else {
+        diffBadge.classList.add('hidden');
+      }
+
+      const now = new Date();
+      const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`;
+      const newEntry = {
+        label: historyLabel,
+        time: timeStr,
+        overall: data.overall.overall_score,
+        grade: data.overall.grade,
+        projScore: data.projects ? data.projects.overall_score : 0
+      };
+      const updatedHistory = [newEntry, ...prevHistory].slice(0, 8);
+      try {
+        localStorage.setItem(HISTORY_KEY, JSON.stringify(updatedHistory));
+      } catch (e) {}
+      renderHistoryPanel();
 
       // 1. Overall Score & Grade
       document.getElementById('scoreNumber').textContent = data.overall.overall_score;
       const gradeBadge = document.getElementById('gradeBadge');
       gradeBadge.textContent = '等级 ' + data.overall.grade;
       document.getElementById('gradeLevel').textContent = data.overall.level;
-      document.getElementById('resumeMeta').textContent = `有效字符数: ${data.resume_length} 字 · 板块覆盖: ${data.rules.sections.found.length} / 5`;
+      document.getElementById('resumeMeta').textContent = `有效字符数: ${data.resume_length} 字 · 核心板块: ${data.rules.sections.found.length} / 5${data.overall.has_jd_weighted ? ' · 已计入 JD 匹配权重' : ''}`;
 
       // 2. Render Radar Chart
       const radarData = data.overall.radar;
@@ -548,25 +749,29 @@
       // 4. Render JD Match
       const jdBox = document.getElementById('jdMatchContent');
       if (data.ml.jd.has_jd) {
+        const synHtml = (data.ml.jd.synonym_matches && data.ml.jd.synonym_matches.length)
+          ? `<div class="text-xs text-slate-600 mt-1.5"><span class="text-indigo-600 font-semibold">≈ 同义词语义命中:</span> ${data.ml.jd.synonym_matches.map(k => `<span class="inline-block bg-indigo-50 text-indigo-700 px-1.5 py-0.5 rounded text-[11px] mr-1 border border-indigo-100">${escapeHtml(k)}</span>`).join('')}</div>`
+          : '';
         jdBox.innerHTML = `
           <div class="flex items-center justify-between mb-2">
-            <span class="text-xs text-slate-500">余弦相似度指数:</span>
+            <span class="text-xs text-slate-500">余弦相似度 (已计入总分 15%):</span>
             <span class="text-sm font-bold text-blue-600">${data.ml.jd.similarity_score} 分 (${data.ml.jd.cosine_similarity})</span>
           </div>
           <div class="text-xs text-slate-600 mb-2">
             <span class="text-emerald-600 font-semibold">✓ 匹配高频词:</span>
-            ${data.ml.jd.matched_keywords.length ? data.ml.jd.matched_keywords.map(k => `<span class="inline-block bg-emerald-50 text-emerald-700 px-1.5 py-0.5 rounded text-[11px] mr-1 mb-1 border border-emerald-100">${k}</span>`).join('') : '<span class="text-slate-400">无明显高频重合</span>'}
+            ${data.ml.jd.matched_keywords.length ? data.ml.jd.matched_keywords.map(k => `<span class="inline-block bg-emerald-50 text-emerald-700 px-1.5 py-0.5 rounded text-[11px] mr-1 mb-1 border border-emerald-100">${escapeHtml(k)}</span>`).join('') : '<span class="text-slate-400">无明显高频重合</span>'}
           </div>
           <div class="text-xs text-slate-600">
             <span class="text-amber-600 font-semibold">! 待补充要求:</span>
-            ${data.ml.jd.missing_keywords.length ? data.ml.jd.missing_keywords.map(k => `<span class="inline-block bg-amber-50 text-amber-700 px-1.5 py-0.5 rounded text-[11px] mr-1 mb-1 border border-amber-100">${k}</span>`).join('') : '<span class="text-slate-400">主要要求基本覆盖</span>'}
+            ${data.ml.jd.missing_keywords.length ? data.ml.jd.missing_keywords.map(k => `<span class="inline-block bg-amber-50 text-amber-700 px-1.5 py-0.5 rounded text-[11px] mr-1 mb-1 border border-amber-100">${escapeHtml(k)}</span>`).join('') : '<span class="text-slate-400">主要要求基本覆盖</span>'}
           </div>
+          ${synHtml}
         `;
       } else {
         jdBox.innerHTML = `
           <div class="py-4 text-center text-xs text-slate-400">
             <p>未输入目标岗位 JD，已默认使用通用岗位基准模型进行拟合。</p>
-            <p class="mt-1 text-slate-500">在左侧展开填入岗位要求，即可开启关键词精准对比。</p>
+            <p class="mt-1 text-slate-500">在左侧展开填入岗位要求，即可开启同义词对比与人岗加权评分。</p>
           </div>
         `;
       }
@@ -586,13 +791,33 @@
 
         const posBox = document.getElementById('mlPosSignals');
         posBox.innerHTML = q.positive_signals.length
-          ? q.positive_signals.map(s => `<span class="inline-block bg-emerald-50 text-emerald-700 px-1.5 py-0.5 rounded text-[10px] border border-emerald-100 font-mono">${s}</span>`).join('')
+          ? q.positive_signals.map(s => `<span class="inline-block bg-emerald-50 text-emerald-700 px-1.5 py-0.5 rounded text-[10px] border border-emerald-100 font-mono">${escapeHtml(s)}</span>`).join('')
           : '<span class="text-slate-400 text-[10px]">未匹配到显著正向加分特征词</span>';
 
         const negBox = document.getElementById('mlNegSignals');
         negBox.innerHTML = q.penalty_signals.length
-          ? q.penalty_signals.map(s => `<span class="inline-block bg-rose-50 text-rose-700 px-1.5 py-0.5 rounded text-[10px] border border-rose-100 font-mono">${s}</span>`).join('')
+          ? q.penalty_signals.map(s => `<span class="inline-block bg-rose-50 text-rose-700 px-1.5 py-0.5 rounded text-[10px] border border-rose-100 font-mono">${escapeHtml(s)}</span>`).join('')
           : '<span class="text-emerald-600 text-[10px]">无明显被动消极特征词</span>';
+
+        const cvBox = document.getElementById('mlCvMetrics');
+        if (q.model_metrics && q.model_metrics.cv_accuracy) {
+          cvBox.textContent = `模型基准信息：去噪均衡样本 ${q.model_metrics.sample_count} 份（正 ${q.model_metrics.positive_count} / 负 ${q.model_metrics.negative_count}）· 5折交叉验证准确率 ${q.model_metrics.cv_accuracy}%`;
+        } else {
+          cvBox.textContent = '';
+        }
+      }
+
+      // 4.8 Render Internship Tier Evaluation
+      if (data.internships) {
+        const intern = data.internships;
+        const badge = document.getElementById('internTierBadge');
+        badge.textContent = `${intern.tier_label} (${intern.score}分)`;
+        if (intern.tier === 'T1') badge.className = 'px-2.5 py-0.5 rounded-md text-xs font-bold border bg-emerald-50 text-emerald-700 border-emerald-200';
+        else if (intern.tier === 'T2') badge.className = 'px-2.5 py-0.5 rounded-md text-xs font-bold border bg-blue-50 text-blue-700 border-blue-200';
+        else if (intern.tier === 'T3') badge.className = 'px-2.5 py-0.5 rounded-md text-xs font-bold border bg-indigo-50 text-indigo-700 border-indigo-200';
+        else badge.className = 'px-2.5 py-0.5 rounded-md text-xs font-bold border bg-amber-50 text-amber-700 border-amber-200';
+        document.getElementById('internSummary').textContent = intern.summary;
+        document.getElementById('internAdvice').textContent = intern.advice;
       }
 
       // 5. Render Skills
@@ -649,18 +874,29 @@
             ? p.lifecycle_stages.map(s => `<span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] bg-blue-50 text-blue-700 border border-blue-100 mr-1 mb-1 font-medium"><i class="fa-solid fa-check mr-1 text-[9px]"></i>${s}</span>`).join('')
             : '<span class="text-slate-400 text-[10px]">仅具备简单文本，缺少完整工程闭环</span>';
 
-          // Format authenticity evidence
+          // Format authenticity evidence with verification warnings highlighted
           const authHtml = p.authenticity_evidence.length > 0
-            ? p.authenticity_evidence.map(e => `<span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] bg-emerald-50 text-emerald-700 border border-emerald-100 mr-1 mb-1 font-medium"><i class="fa-solid fa-shield-halved mr-1 text-[9px]"></i>${e}</span>`).join('')
+            ? p.authenticity_evidence.map(e => {
+                const isBad = e.includes('❌') || e.includes('⚠️');
+                const cls = isBad
+                  ? 'bg-rose-50 text-rose-700 border-rose-200'
+                  : 'bg-emerald-50 text-emerald-700 border-emerald-100';
+                return `<span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] border mr-1 mb-1 font-medium ${cls}"><i class="fa-solid fa-shield-halved mr-1 text-[9px]"></i>${escapeHtml(e)}</span>`;
+              }).join('')
             : '<span class="text-amber-600 text-[10px]">⚠️ 缺少代码仓库或线上演示</span>';
+
+          const stuffingBadge = p.stuffing_warning
+            ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-100 text-rose-700 border border-rose-200">⚠️ 疑似概念堆砌</span>'
+            : '';
 
           div.innerHTML = `
             <div class="flex flex-wrap items-center justify-between gap-2 mb-2 pb-2 border-b border-slate-200">
-              <div class="flex items-center gap-2">
-                <span class="font-bold text-slate-800 text-sm">${p.title}</span>
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="font-bold text-slate-800 text-sm">${escapeHtml(p.title)}</span>
                 <span class="px-2 py-0.5 rounded-md text-[11px] font-bold border ${tierBadgeClass} flex items-center gap-1">
-                  <i class="fa-solid ${tierIcon} text-[10px]"></i> ${p.difficulty_title}
+                  <i class="fa-solid ${tierIcon} text-[10px]"></i> ${escapeHtml(p.difficulty_title)}
                 </span>
+                ${stuffingBadge}
               </div>
               <div class="flex items-center gap-2">
                 <span class="text-[11px] text-slate-500">匹配度: <strong class="text-slate-700 font-mono">${p.relevance_score}%</strong></span>
@@ -668,7 +904,7 @@
               </div>
             </div>
             
-            <p class="text-slate-600 mb-2 leading-relaxed text-[11px]">${p.difficulty_desc}</p>
+            <p class="text-slate-600 mb-2 leading-relaxed text-[11px]">${escapeHtml(p.difficulty_desc)}</p>
 
             <div class="space-y-1.5 pt-1 text-[11px]">
               <div class="flex items-start gap-1">
@@ -683,7 +919,7 @@
 
             <div class="mt-2.5 p-2 rounded-lg bg-indigo-50/70 border border-indigo-100 text-[11px] text-indigo-900 flex items-start gap-1.5">
               <i class="fa-regular fa-lightbulb text-indigo-600 mt-0.5 shrink-0"></i>
-              <span><strong>深度优化建议:</strong> ${p.upgrade_tip}</span>
+              <span><strong>深度优化建议:</strong> ${escapeHtml(p.upgrade_tip)}</span>
             </div>
           `;
           projList.appendChild(div);
@@ -691,6 +927,10 @@
       } else {
         projCard.classList.add('hidden');
       }
+
+      // 5.3 Render Resume Original Line Annotations
+      currentAnnotations = data.annotations || [];
+      renderAnnotationsList();
 
       // 5.5 Render Competitions (MOE White List Tiers)
       const compCard = document.getElementById('compCard');

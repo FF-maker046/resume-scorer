@@ -95,7 +95,8 @@ async def score_resume(
     file: Optional[UploadFile] = File(None),
     text: Optional[str] = Form(None),
     jd: Optional[str] = Form(None),
-    mode: Optional[str] = Form("auto")
+    mode: Optional[str] = Form("auto"),
+    verify_github: Optional[bool] = Form(True)
 ):
     """Core scoring endpoint accepting file or text, and optional mode (auto/campus/social)."""
     resume_text = ""
@@ -109,7 +110,7 @@ async def score_resume(
     if not resume_text or len(resume_text.strip()) < 10:
         raise HTTPException(status_code=400, detail="未检测到有效简历文本，请粘贴内容或上传支持的文件 (PDF / Word / TXT)")
 
-    # 1. Rule Engine Evaluation
+    # 1. Rule Engine, Internships & Line Annotations Evaluation
     rule_results = run_rule_evaluation(resume_text)
 
     # 2. ML Role Classifier & Quality Evaluator
@@ -119,14 +120,18 @@ async def score_resume(
     quality_evaluator = get_quality_evaluator()
     quality_results = quality_evaluator.evaluate(resume_text, mode=mode or "auto")
 
-    # 3. JD Semantic Matcher
+    # 3. JD Semantic Matcher (with synonym normalization)
     jd_results = JDMatcher.match(resume_text, jd or "")
 
-    # 4. Project Deep 4D Evaluation (Difficulty, Authenticity, Completeness, Relevance)
+    # 4. Project Deep 4D Evaluation (Difficulty, Live GitHub Authenticity, Completeness, Relevance)
     target_role = role_predictions[0]["role"] if role_predictions else "数据与算法"
-    project_results = evaluate_all_projects(resume_text, target_role=target_role)
+    project_results = evaluate_all_projects(
+        resume_text,
+        target_role=target_role,
+        verify_github=bool(verify_github)
+    )
 
-    # 5. Composite Scoring
+    # 5. Composite Scoring (weights incorporate JD match when JD is provided)
     composite = compute_composite_score(
         rule_results,
         role_predictions,
@@ -138,8 +143,11 @@ async def score_resume(
     return JSONResponse({
         "success": True,
         "resume_length": len(resume_text),
+        "resume_text": resume_text[:8000],
         "overall": composite,
         "rules": rule_results,
+        "internships": rule_results.get("internships"),
+        "annotations": rule_results.get("annotations", []),
         "projects": project_results,
         "ml": {
             "roles": role_predictions,

@@ -29,7 +29,8 @@ STOPWORDS = set([
     "的", "了", "和", "与", "及", "在", "等", "进行", "负责", "参与", "熟练", "熟悉",
     "精通", "掌握", "具有", "能够", "以及", "并", "中", "对", "为", "以", "使用",
     "通过", "有", "良好", "经验", "能力", "相关", "工作", "主要", "基于", "完成",
-    "the", "and", "or", "in", "to", "of", "a", "for", "with", "on", "at"
+    "the", "and", "or", "in", "to", "of", "a", "for", "with", "on", "at",
+    "edu", "cn", "com", "qq", "163", "126", "gmail", "http", "https", "www"
 ])
 
 
@@ -75,6 +76,28 @@ CORPUS_SEEDS = {
         "精通 SQL 数据分析，熟练掌握窗口函数、多表关联，具备 Hive, Spark 大数据离线与实时计算经验",
         "具备推荐系统召回与排序模型构建经验，主导点击率 CTR 预估模型迭代，使核心推荐指标提升 18%",
         "熟悉模型评估指标：AUC, ROC, Precision, Recall, F1-score, NDCG，具备严谨的模型实验与分析能力"
+    ],
+    "C++与嵌入式": [
+        "精通 Modern C++17/20（智能指针、右值引用、模板元编程、无锁并发队列），深入理解 STL 源码与内存管理",
+        "熟悉 Linux 内核网络栈与高并发 I/O 多路复用（epoll, io_uring, Reactor 模型），具备百万连接服务开发经验",
+        "熟练使用 CMake, GDB, Valgrind, ASan, Perf 进行系统内存泄漏排查与 CPU 热点 Profiling",
+        "掌握 ARM Cortex-M/R、STM32、FreeRTOS 实时操作系统与嵌入式 Linux 底层驱动开发",
+        "熟悉 CAN总线、SPI、I2C、DMA 零拷贝传输机制，具备汽车电子或物联网硬件调优经验",
+        "独立实现关系型数据库存储引擎 Buffer Pool 与 B+ 树并发控制，或扩展操作系统内核虚拟内存写时复制"
+    ],
+    "客户端开发": [
+        "精通 Android 开发与 Kotlin/Java 语言，深入理解 Handler、Binder、AMS 底层机制与 Jetpack 组件架构",
+        "熟练掌握 iOS 开发（Swift, Objective-C, Combine），具备卡顿掉帧治理与离屏渲染优化经验",
+        "熟悉 Flutter, React Native 等跨端框架，能够构建高帧率、低内存占用的移动端核心应用",
+        "深入掌握移动端冷启动加速、OOM 崩溃率压降、LeakCanary 内存治理与包体积裁剪实战",
+        "熟练使用 NDK, JNI 与 FFmpeg 进行音视频硬解码、推拉流播放器内核研发与首帧耗时优化"
+    ],
+    "网络安全": [
+        "深入理解常见 Web 安全漏洞原理与利用手法（SQL注入、XSS、CSRF、SSRF、反序列化、逻辑漏洞）",
+        "熟悉内网横向移动、红蓝对抗渗透测试与代码静态/动态审计（Fuzzing），具备漏洞挖掘与 CVE 发现经验",
+        "熟练掌握 BurpSuite, Metasploit, Cobalt Strike 等攻防工具及 Python 自动化安全漏洞检测脚本开发",
+        "熟悉企业级安全产品架构，包括 WAF 规则调优、RASP 运行时应用保护、HIDS 主机入侵检测与 eBPF 零拷贝采集",
+        "具备高危安全事件应急响应、木马查杀与流量溯源分析能力，了解 ATT&CK 威胁模型"
     ],
     "测试与运维": [
         "熟练掌握软件测试理论与测试用例设计方法（等价类划分、边界值分析、因果图法）",
@@ -240,12 +263,55 @@ class QualityEvaluator:
             "benchmark_similarity": benchmark_sim,
             "benchmark_label": benchmark_label,
             "positive_signals": pos_signals,
-            "penalty_signals": neg_signals
+            "penalty_signals": neg_signals,
+            "model_metrics": self.bundle.get("metrics", {})
         }
 
 
+# Technical Synonym Normalization Table for semantic JD matching
+TECH_SYNONYMS = [
+    (r"\bk8s\b", "kubernetes"),
+    (r"容器化|容器编排", "docker"),
+    (r"\bllm\b|大模型", "大语言模型"),
+    (r"retrieval[- ]augmented|rag", "检索增强"),
+    (r"spring\s*boot|springboot", "spring微服务"),
+    (r"spring\s*cloud|springcloud", "spring微服务"),
+    (r"\bgolang\b", "go语言"),
+    (r"(?<![a-z])go(?![a-z])", "go语言"),
+    (r"\btypescript\b|\bts\b", "typescript"),
+    (r"\bjavascript\b|\bjs\b", "javascript"),
+    (r"\bpytorch\b|\btensorflow\b", "深度学习框架"),
+    (r"\blora\b|\bqlora\b|\bsft\b|微调", "模型微调"),
+    (r"\bmysql\b|\bpostgresql\b|\bpgsql\b", "关系型数据库"),
+    (r"\bredis\b|\bmemcached\b", "分布式缓存"),
+    (r"\bkafka\b|\brabbitmq\b|\brocketmq\b", "消息队列"),
+    (r"高并发|高吞吐|qps|tps", "高并发系统"),
+    (r"ci/cd|持续集成|自动化部署", "cicd"),
+    (r"向量库|向量数据库|faiss|milvus", "向量检索"),
+    (r"\bpytorch\b", "pytorch"),
+]
+
+JD_NOISE_WORDS = {
+    "岗位", "职责", "要求", "任职", "以上", "本科", "硕士", "学历", "专业", "相关", "优先", "具备", "良好",
+    "熟练", "熟悉", "掌握", "精通", "经验", "能力", "工作", "负责", "参与", "团队", "协作", "沟通", "规范",
+    "代码", "技术", "系统", "开发", "工程师", "研发", "以及", "能够", "至少", "了解", "使用", "解决", "问题"
+}
+
+
+def normalize_tech_terms(text: str) -> str:
+    """Append canonical technical terms alongside synonyms so TF-IDF catches semantic equivalents."""
+    lowered = text.lower()
+    extra_tokens = []
+    for pat, canonical in TECH_SYNONYMS:
+        if re.search(pat, lowered):
+            extra_tokens.append(canonical)
+    if extra_tokens:
+        return text + " " + " ".join(extra_tokens)
+    return text
+
+
 class JDMatcher:
-    """Evaluates semantic matching and keyword overlap between Resume and target JD."""
+    """Evaluates semantic matching and synonym-aware keyword overlap between Resume and target JD."""
     @staticmethod
     def match(resume_text: str, jd_text: str) -> Dict[str, Any]:
         if not jd_text or len(jd_text.strip()) < 10:
@@ -253,14 +319,18 @@ class JDMatcher:
                 "has_jd": False,
                 "similarity_score": 0,
                 "matched_keywords": [],
-                "missing_keywords": []
+                "missing_keywords": [],
+                "synonym_matches": []
             }
+
+        norm_resume = normalize_tech_terms(resume_text)
+        norm_jd = normalize_tech_terms(jd_text)
 
         vectorizer = TfidfVectorizer(tokenizer=jieba_tokenize, token_pattern=None)
         try:
-            tfidf_matrix = vectorizer.fit_transform([resume_text, jd_text])
+            tfidf_matrix = vectorizer.fit_transform([norm_resume, norm_jd])
             sim = float(cosine_similarity(tfidf_matrix[0:1], tfidf_matrix[1:2])[0][0])
-            score = int(min(100, max(20, round(sim * 150))))
+            score = int(min(100, max(25, round(sim * 155))))
         except Exception:
             score = 60
             sim = 0.4
@@ -269,23 +339,36 @@ class JDMatcher:
         jd_tfidf = tfidf_matrix[1].toarray()[0]
         resume_tfidf = tfidf_matrix[0].toarray()[0]
 
-        top_jd_indices = np.argsort(jd_tfidf)[::-1][:20]
+        top_jd_indices = np.argsort(jd_tfidf)[::-1][:30]
         matched_kw = []
         missing_kw = []
 
         for idx in top_jd_indices:
             kw = feature_names[idx]
+            if kw in JD_NOISE_WORDS:
+                continue
             if resume_tfidf[idx] > 0.01:
                 matched_kw.append(kw)
             else:
                 missing_kw.append(kw)
+
+        # Detect cross-term synonym matches (terms bridged by canonical normalization)
+        raw_resume_tokens = set(jieba_tokenize(resume_text))
+        raw_jd_tokens = set(jieba_tokenize(jd_text))
+        synonym_hits = []
+        for pat, canonical in TECH_SYNONYMS:
+            if re.search(pat, resume_text.lower()) and re.search(pat, jd_text.lower()):
+                if canonical not in raw_resume_tokens or canonical not in raw_jd_tokens:
+                    if canonical not in synonym_hits:
+                        synonym_hits.append(canonical)
 
         return {
             "has_jd": True,
             "similarity_score": score,
             "cosine_similarity": round(sim, 3),
             "matched_keywords": matched_kw[:8],
-            "missing_keywords": missing_kw[:8]
+            "missing_keywords": missing_kw[:8],
+            "synonym_matches": synonym_hits[:5]
         }
 
 
@@ -315,38 +398,58 @@ def compute_composite_score(
     quality_res: Dict[str, Any],
     project_res: Optional[Dict[str, Any]] = None
 ) -> Dict[str, Any]:
-    """Calculate overall weighted score and letter rating combining rules, ML, and project evaluation."""
-    sec_score = rule_res["sections"]["score"]          # 10%
-    contact_score = rule_res["contact"]["score"]        # 5%
-    quant_score = rule_res["quantification"]["score"]  # 15%
-    skills_score = rule_res["skills"]["score"]          # 15%
-    read_score = rule_res["readability"]["score"]       # 5%
-    bench_score = quality_res["benchmark_similarity"]   # 15% (ML Benchmark Centroid)
-    ml_pass_score = quality_res["pass_rate"]           # 15% (ML Classifier)
+    """Calculate overall weighted score and letter rating combining rules, internships, ML, project 4D & JD match."""
+    sec_score = rule_res["sections"]["score"]
+    contact_score = rule_res["contact"]["score"]
+    quant_score = rule_res["quantification"]["score"]
+    skills_score = rule_res["skills"]["score"]
+    read_score = rule_res["readability"]["score"]
+    intern_score = rule_res.get("internships", {}).get("score", read_score)
+    bench_score = quality_res["benchmark_similarity"]
+    ml_pass_score = quality_res["pass_rate"]
+    proj_score = project_res["overall_score"] if (project_res and "overall_score" in project_res) else sec_score
+    has_jd = bool(jd_res and jd_res.get("has_jd"))
 
-    if project_res and "overall_score" in project_res:
-        proj_score = project_res["overall_score"]       # 20%
+    if has_jd:
+        jd_score = jd_res["similarity_score"]
+        total = (
+            sec_score * 0.08 +
+            contact_score * 0.04 +
+            proj_score * 0.20 +
+            quant_score * 0.13 +
+            skills_score * 0.10 +
+            intern_score * 0.05 +
+            jd_score * 0.15 +
+            bench_score * 0.12 +
+            ml_pass_score * 0.13
+        )
+        radar_scores = {
+            "结构规范度": sec_score,
+            "项目深度质量": proj_score,
+            "量化成果(STAR)": quant_score,
+            "JD岗位匹配度": jd_score,
+            "大厂基准重合(ML)": bench_score,
+            "初筛通过预测(ML)": ml_pass_score
+        }
+    else:
         total = (
             sec_score * 0.10 +
             contact_score * 0.05 +
-            proj_score * 0.20 +
+            proj_score * 0.22 +
             quant_score * 0.15 +
-            skills_score * 0.15 +
-            read_score * 0.05 +
+            skills_score * 0.13 +
+            intern_score * 0.05 +
             bench_score * 0.15 +
             ml_pass_score * 0.15
         )
-    else:
-        proj_score = sec_score
-        total = (
-            sec_score * 0.15 +
-            contact_score * 0.10 +
-            quant_score * 0.20 +
-            skills_score * 0.15 +
-            read_score * 0.10 +
-            bench_score * 0.15 +
-            ml_pass_score * 0.15
-        )
+        radar_scores = {
+            "结构规范度": sec_score,
+            "项目深度质量": proj_score,
+            "量化成果(STAR)": quant_score,
+            "技能树匹配": skills_score,
+            "大厂基准重合(ML)": bench_score,
+            "初筛通过预测(ML)": ml_pass_score
+        }
 
     overall_score = int(round(total))
 
@@ -366,18 +469,10 @@ def compute_composite_score(
         grade = "D"
         level = "待完善 (核心要素缺失)"
 
-    radar_scores = {
-        "结构规范度": sec_score,
-        "项目深度质量": proj_score,
-        "量化成果(STAR)": quant_score,
-        "技能树匹配": skills_score,
-        "大厂基准重合(ML)": bench_score,
-        "初筛通过预测(ML)": ml_pass_score
-    }
-
     return {
         "overall_score": overall_score,
         "grade": grade,
         "level": level,
+        "has_jd_weighted": has_jd,
         "radar": radar_scores
     }
