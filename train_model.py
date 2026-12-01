@@ -13,40 +13,10 @@ import numpy as np
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
 from sklearn.ensemble import RandomForestClassifier
-from sklearn.model_selection import StratifiedKFold
-from sklearn.metrics import classification_report, accuracy_score, f1_score
-from sklearn.metrics.pairwise import cosine_similarity
-import jieba
+from sklearn.model_selection import StratifiedKFold, train_test_split
+from sklearn.metrics import classification_report, accuracy_score, f1_score, roc_auc_score
 
-from app.scorer.rules import (
-    evaluate_contact,
-    evaluate_sections,
-    evaluate_quantification,
-    extract_skills,
-    evaluate_readability_and_length
-)
-from app.scorer.ml_model import jieba_tokenize
-
-
-def extract_structural_features(text: str) -> np.ndarray:
-    """Extract handcrafted numerical features for quality classification."""
-    contact = evaluate_contact(text)
-    sections = evaluate_sections(text)
-    quant = evaluate_quantification(text)
-    skills = extract_skills(text)
-    readability = evaluate_readability_and_length(text)
-
-    features = [
-        contact["score"] / 100.0,
-        sections["score"] / 100.0,
-        min(1.0, quant["quant_count"] / 5.0),
-        min(1.0, quant["action_count"] / 6.0),
-        min(1.0, quant["star_count"] / 3.0),
-        min(1.0, skills["total_count"] / 10.0),
-        min(1.0, readability["char_count"] / 1500.0),
-        readability["score"] / 100.0
-    ]
-    return np.array(features, dtype=float)
+from app.scorer.ml_model import extract_structural_features, jieba_tokenize
 
 
 def train():
@@ -75,6 +45,22 @@ def train():
     X_tfidf = vectorizer.fit_transform(texts)
     X_struct = np.array([extract_structural_features(t) for t in texts])
 
+    # 1.2 Strict 80/20 Stratified Hold-out Test (zero leakage)
+    idx_all = np.arange(len(texts))
+    tr_idx, te_idx = train_test_split(idx_all, test_size=0.20, stratify=labels, random_state=42)
+    ho_vec = TfidfVectorizer(tokenizer=jieba_tokenize, token_pattern=None, min_df=1, max_features=1500, sublinear_tf=True)
+    X_ho_tr = ho_vec.fit_transform([texts[i] for i in tr_idx])
+    X_ho_te = ho_vec.transform([texts[i] for i in te_idx])
+    ho_text_clf = LogisticRegression(C=1.2, max_iter=400)
+    ho_text_clf.fit(X_ho_tr, labels[tr_idx])
+    ho_struct_clf = RandomForestClassifier(n_estimators=80, random_state=42, max_depth=5, min_samples_leaf=2)
+    ho_struct_clf.fit(X_struct[tr_idx], labels[tr_idx])
+    ho_probs = 0.5 * ho_text_clf.predict_proba(X_ho_te)[:, 1] + 0.5 * ho_struct_clf.predict_proba(X_struct[te_idx])[:, 1]
+    ho_preds = (ho_probs >= 0.5).astype(int)
+    holdout_acc = float(accuracy_score(labels[te_idx], ho_preds))
+    holdout_f1 = float(f1_score(labels[te_idx], ho_preds))
+    holdout_auc = float(roc_auc_score(labels[te_idx], ho_probs))
+
     # 1.5 Stratified 5-Fold Cross Validation (Honest Out-Of-Fold Generalization)
     skf = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
     oof_probs = np.zeros(len(texts), dtype=float)
@@ -93,7 +79,7 @@ def train():
         fold_text_clf.fit(X_tr_text, labels[train_idx])
 
         fold_struct_clf = RandomForestClassifier(
-            n_estimators=60, random_state=42, max_depth=5, min_samples_leaf=2
+            n_estimators=80, random_state=42, max_depth=5, min_samples_leaf=2
         )
         fold_struct_clf.fit(X_struct[train_idx], labels[train_idx])
 
@@ -111,7 +97,7 @@ def train():
 
     # 3. Structural Feature Classifier (Random Forest)
     struct_clf = RandomForestClassifier(
-        n_estimators=60, random_state=42, max_depth=5, min_samples_leaf=2
+        n_estimators=80, random_state=42, max_depth=5, min_samples_leaf=2
     )
     struct_clf.fit(X_struct, labels)
 
@@ -147,10 +133,12 @@ def train():
     ensemble_preds = (ensemble_probs >= 0.5).astype(int)
 
     acc = accuracy_score(labels, ensemble_preds)
-    print("\n" + "="*55)
-    print(f"📊 模型训练完成！5折交叉验证准确率 (CV Accuracy): {cv_acc * 100:.2f}% | CV F1: {cv_f1 * 100:.2f}%")
-    print(f"   全量训练集拟合准确率 (Train Accuracy): {acc * 100:.2f}%")
-    print("="*55)
+    print("\n" + "="*60)
+    print(f"📊 模型训练完成！")
+    print(f"   80/20 严格留出测试集 (n={len(te_idx)}) -> Acc: {holdout_acc * 100:.2f}% | F1: {holdout_f1 * 100:.2f}% | AUC: {holdout_auc * 100:.2f}%")
+    print(f"   5折交叉验证 (n={len(texts)})       -> CV Acc: {cv_acc * 100:.2f}% | CV F1: {cv_f1 * 100:.2f}%")
+    print(f"   全量训练集拟合准确率               -> Train Acc: {acc * 100:.2f}%")
+    print("="*60)
     print("【5折交叉验证 Out-Of-Fold 评估报告】")
     print(classification_report(labels, oof_preds, target_names=["缺陷/待优化", "优质/通关级"]))
 
@@ -181,7 +169,10 @@ def train():
             "positive_count": len(data["positive"]),
             "negative_count": len(data["negative"]),
             "cv_accuracy": round(cv_acc * 100, 1),
-            "cv_f1": round(cv_f1 * 100, 1)
+            "cv_f1": round(cv_f1 * 100, 1),
+            "holdout_acc": round(holdout_acc * 100, 1),
+            "holdout_auc": round(holdout_auc * 100, 1),
+            "holdout_test_n": int(len(te_idx))
         }
     }
     os.makedirs(os.path.join("app", "models"), exist_ok=True)

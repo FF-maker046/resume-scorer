@@ -153,6 +153,40 @@ class RoleClassifier:
         return results
 
 
+_WEAK_DEPTH_RE = re.compile(
+    r"基础掌握|了解基础|基本了解|初步了解|了解|参与了|协助|做过|校级三等奖|课设|课程设计|简单爬虫|管理系统"
+)
+_HARDCORE_DEPTH_RE = re.compile(
+    r"主导|架构|高并发|分布式|调优|重构|QPS|TPS|P99|压测|自研|内核|算子|微调|LoRA|RAG|论文|顶会|一作|专利|开源|万\+|亿|百万"
+)
+
+
+def extract_structural_features(text: str) -> np.ndarray:
+    """Shared 10-dim structural & depth feature extractor used by both training and inference."""
+    contact = evaluate_contact(text)
+    sections = evaluate_sections(text)
+    quant = evaluate_quantification(text)
+    skills = extract_skills(text)
+    readability = evaluate_readability_and_length(text)
+
+    weak_hits = len(_WEAK_DEPTH_RE.findall(text))
+    hardcore_hits = len(_HARDCORE_DEPTH_RE.findall(text))
+
+    features = [
+        contact["score"] / 100.0,
+        sections["score"] / 100.0,
+        min(1.0, quant["quant_count"] / 5.0),
+        min(1.0, quant["action_count"] / 6.0),
+        min(1.0, quant["star_count"] / 3.0),
+        min(1.0, skills["total_count"] / 10.0),
+        min(1.0, readability["char_count"] / 1500.0),
+        readability["score"] / 100.0,
+        min(1.0, weak_hits / 6.0),
+        min(1.0, hardcore_hits / 8.0),
+    ]
+    return np.array(features, dtype=float)
+
+
 class QualityEvaluator:
     """
     Evaluates resume quality against the positive/negative training corpus.
@@ -173,23 +207,7 @@ class QualityEvaluator:
         self.bundle = joblib.load(self.model_path)
 
     def extract_structural_features(self, text: str) -> np.ndarray:
-        contact = evaluate_contact(text)
-        sections = evaluate_sections(text)
-        quant = evaluate_quantification(text)
-        skills = extract_skills(text)
-        readability = evaluate_readability_and_length(text)
-
-        features = [
-            contact["score"] / 100.0,
-            sections["score"] / 100.0,
-            min(1.0, quant["quant_count"] / 5.0),
-            min(1.0, quant["action_count"] / 6.0),
-            min(1.0, quant["star_count"] / 3.0),
-            min(1.0, skills["total_count"] / 10.0),
-            min(1.0, readability["char_count"] / 1500.0),
-            readability["score"] / 100.0
-        ]
-        return np.array(features, dtype=float)
+        return extract_structural_features(text)
 
     def evaluate(self, text: str, mode: str = "auto") -> Dict[str, Any]:
         vectorizer = self.bundle["vectorizer"]
@@ -294,7 +312,12 @@ TECH_SYNONYMS = [
 JD_NOISE_WORDS = {
     "岗位", "职责", "要求", "任职", "以上", "本科", "硕士", "学历", "专业", "相关", "优先", "具备", "良好",
     "熟练", "熟悉", "掌握", "精通", "经验", "能力", "工作", "负责", "参与", "团队", "协作", "沟通", "规范",
-    "代码", "技术", "系统", "开发", "工程师", "研发", "以及", "能够", "至少", "了解", "使用", "解决", "问题"
+    "代码", "技术", "系统", "开发", "工程师", "研发", "以及", "能够", "至少", "了解", "使用", "解决", "问题",
+    "company", "team", "experience", "years", "skills", "work", "working", "role", "responsibilities",
+    "requirements", "position", "benefits", "equal", "opportunity", "ability", "strong", "including",
+    "looking", "join", "must", "preferred", "degree", "bachelor", "master", "plus", "will", "our", "we",
+    "are", "is", "be", "have", "has", "can", "this", "that", "from", "all", "new", "their", "your", "they",
+    "more", "other", "well", "job", "across", "ensure", "using"
 }
 
 
@@ -310,8 +333,20 @@ def normalize_tech_terms(text: str) -> str:
     return text
 
 
+def _extract_canonical_skill_set(text: str) -> set:
+    """Extract hard skills normalized via TECH_SYNONYMS for robust JD skill-coverage calculation."""
+    norm = normalize_tech_terms(text)
+    raw_skills = extract_skills(norm)["all_skills"]
+    canonical = {s.lower() for s in raw_skills}
+    lowered = text.lower()
+    for pat, canon in TECH_SYNONYMS:
+        if re.search(pat, lowered):
+            canonical.add(canon)
+    return canonical
+
+
 class JDMatcher:
-    """Evaluates semantic matching and synonym-aware keyword overlap between Resume and target JD."""
+    """Evaluates semantic matching via dual symmetric TF-IDF cosines (word + char n-gram) and hard-skill coverage."""
     @staticmethod
     def match(resume_text: str, jd_text: str) -> Dict[str, Any]:
         if not jd_text or len(jd_text.strip()) < 10:
@@ -320,37 +355,63 @@ class JDMatcher:
                 "similarity_score": 0,
                 "matched_keywords": [],
                 "missing_keywords": [],
-                "synonym_matches": []
+                "synonym_matches": [],
+                "skill_coverage": None
             }
 
         norm_resume = normalize_tech_terms(resume_text)
         norm_jd = normalize_tech_terms(jd_text)
 
+        # 1. Word-level symmetric TF-IDF cosine
         vectorizer = TfidfVectorizer(tokenizer=jieba_tokenize, token_pattern=None)
         try:
             tfidf_matrix = vectorizer.fit_transform([norm_resume, norm_jd])
-            sim = float(cosine_similarity(tfidf_matrix[0:1], tfidf_matrix[1:2])[0][0])
-            score = int(min(100, max(25, round(sim * 155))))
+            sim_w = float(cosine_similarity(tfidf_matrix[0:1], tfidf_matrix[1:2])[0][0])
         except Exception:
-            score = 60
-            sim = 0.4
+            sim_w = 0.25
+            tfidf_matrix = None
 
-        feature_names = np.array(vectorizer.get_feature_names_out())
-        jd_tfidf = tfidf_matrix[1].toarray()[0]
-        resume_tfidf = tfidf_matrix[0].toarray()[0]
+        # 2. Char n-gram symmetric TF-IDF cosine (resilient to long English/Chinese morphology variations)
+        try:
+            char_vec = TfidfVectorizer(analyzer="char_wb", ngram_range=(3, 5), sublinear_tf=True)
+            char_mat = char_vec.fit_transform([norm_resume.lower(), norm_jd.lower()])
+            sim_c = float(cosine_similarity(char_mat[0:1], char_mat[1:2])[0][0])
+        except Exception:
+            sim_c = sim_w
 
-        top_jd_indices = np.argsort(jd_tfidf)[::-1][:30]
         matched_kw = []
         missing_kw = []
+        if tfidf_matrix is not None:
+            feature_names = np.array(vectorizer.get_feature_names_out())
+            jd_tfidf = tfidf_matrix[1].toarray()[0]
+            resume_tfidf = tfidf_matrix[0].toarray()[0]
 
-        for idx in top_jd_indices:
-            kw = feature_names[idx]
-            if kw in JD_NOISE_WORDS:
-                continue
-            if resume_tfidf[idx] > 0.01:
-                matched_kw.append(kw)
-            else:
-                missing_kw.append(kw)
+            valid_indices = [
+                idx for idx in np.argsort(jd_tfidf)[::-1]
+                if jd_tfidf[idx] > 0 and feature_names[idx] not in JD_NOISE_WORDS
+            ][:25]
+            for idx in valid_indices:
+                kw = feature_names[idx]
+                if resume_tfidf[idx] > 0.01:
+                    matched_kw.append(kw)
+                else:
+                    missing_kw.append(kw)
+
+        # 3. Core hard-skill coverage (displayed whenever >= 2 skills exist; weighted into score when >= 3)
+        res_skills = _extract_canonical_skill_set(resume_text)
+        jd_skills = _extract_canonical_skill_set(jd_text)
+        skill_coverage_pct: Optional[int] = None
+        skill_cov = 0.0
+        if len(jd_skills) >= 2:
+            skill_cov = len(res_skills & jd_skills) / len(jd_skills)
+            skill_coverage_pct = int(round(skill_cov * 100))
+
+        if len(jd_skills) >= 3:
+            raw = 0.55 * sim_w + 0.30 * sim_c + 0.15 * skill_cov
+        else:
+            raw = 0.60 * sim_w + 0.40 * sim_c
+
+        score = int(min(100, max(20, round((max(0.0, raw) ** 0.65) * 145))))
 
         # Detect cross-term synonym matches (terms bridged by canonical normalization)
         raw_resume_tokens = set(jieba_tokenize(resume_text))
@@ -365,7 +426,8 @@ class JDMatcher:
         return {
             "has_jd": True,
             "similarity_score": score,
-            "cosine_similarity": round(sim, 3),
+            "cosine_similarity": round(sim_w, 3),
+            "skill_coverage": skill_coverage_pct,
             "matched_keywords": matched_kw[:8],
             "missing_keywords": missing_kw[:8],
             "synonym_matches": synonym_hits[:5]

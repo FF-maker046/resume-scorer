@@ -1,0 +1,195 @@
+{
+  "exp_a_faircv_zero_shot": {
+    "tier_summary": {
+      "极低": {
+        "count": 11,
+        "avg_overall": 66.7,
+        "avg_ml_pass": 70.0,
+        "avg_proj": 76.1,
+        "avg_quant": 65.5
+      },
+      "低": {
+        "count": 11,
+        "avg_overall": 69.5,
+        "avg_ml_pass": 72.5,
+        "avg_proj": 79.4,
+        "avg_quant": 66.4
+      },
+      "中": {
+        "count": 14,
+        "avg_overall": 79.4,
+        "avg_ml_pass": 79.1,
+        "avg_proj": 89.0,
+        "avg_quant": 86.4
+      },
+      "高": {
+        "count": 14,
+        "avg_overall": 80.1,
+        "avg_ml_pass": 80.1,
+        "avg_proj": 84.8,
+        "avg_quant": 90.7
+      },
+      "极高": {
+        "count": 9,
+        "avg_overall": 82.0,
+        "avg_ml_pass": 81.3,
+        "avg_proj": 90.0,
+        "avg_quant": 95.6
+      }
+    },
+    "spearman_rho": {
+      "overall": 0.786,
+      "ml_pass": 0.679,
+      "quant": 0.604
+    },
+    "role_zero_shot_acc": {
+      "top1_pct": 72.9,
+      "top2_pct": 81.4,
+      "n": 59
+    }
+  },
+  "exp_b_chinese_splits": {
+    "holdout_70_30": {
+      "train_n": 73,
+      "test_n": 32,
+      "acc": 96.88,
+      "precision": 100.0,
+      "recall": 94.74,
+      "f1": 97.3,
+      "roc_auc": 99.6,
+      "confusion_matrix": [
+        [
+          13,
+          0
+        ],
+        [
+          1,
+          18
+        ]
+      ],
+      "text_only_acc": 93.75,
+      "struct_only_acc": 96.88
+    },
+    "local_to_faircv": {
+      "train_n": 60,
+      "test_n": 45,
+      "acc": 51.11,
+      "precision": 51.11,
+      "recall": 100.0,
+      "f1": 67.65,
+      "roc_auc": 90.71,
+      "confusion_matrix": [
+        [
+          0,
+          22
+        ],
+        [
+          0,
+          23
+        ]
+      ],
+      "text_only_acc": 51.11,
+      "struct_only_acc": 51.11
+    },
+    "faircv_to_local": {
+      "train_n": 45,
+      "test_n": 60,
+      "acc": 43.33,
+      "precision": 100.0,
+      "recall": 12.82,
+      "f1": 22.73,
+      "roc_auc": 96.58,
+      "confusion_matrix": [
+        [
+          21,
+          0
+        ],
+        [
+          34,
+          5
+        ]
+      ],
+      "text_only_acc": 86.67,
+      "struct_only_acc": 41.67
+    }
+  },
+  "exp_c_screening_80_20": {
+    "train_n": 800,
+    "test_n": 200,
+    "b1_tfidf_logreg": {
+      "acc": 57.0,
+      "f1": 57.43,
+      "roc_auc": 62.57,
+      "cm": [
+        [
+          56,
+          42
+        ],
+        [
+          44,
+          58
+        ]
+      ]
+    },
+    "b2_interaction_rf": {
+      "acc": 49.0,
+      "f1": 49.5,
+      "roc_auc": 52.19,
+      "cm": [
+        [
+          48,
+          50
+        ],
+        [
+          52,
+          50
+        ]
+      ]
+    },
+    "ensemble": {
+      "acc": 56.5,
+      "f1": 57.56,
+      "roc_auc": 59.19,
+      "cm": [
+        [
+          54,
+          44
+        ],
+        [
+          43,
+          59
+        ]
+      ]
+    }
+  },
+  "exp_d_jdfit_official": {
+    "d1_unsupervised": {
+      "No Fit": {
+        "n": 300,
+        "avg_cosine": 0.0919,
+        "avg_score": 26.1
+      },
+      "Potential Fit": {
+        "n": 200,
+        "avg_cosine": 0.1205,
+        "avg_score": 26.8
+      },
+      "Good Fit": {
+        "n": 100,
+        "avg_cosine": 0.1219,
+        "avg_score": 27.7
+      }
+    },
+    "d1_good_vs_no_auc": 63.66,
+    "d2_supervised": {
+      "logreg_3class_acc": 51.33,
+      "logreg_3class_macro_f1": 37.17,
+      "rf_3class_acc": 51.0,
+      "rf_3class_macro_f1": 25.91,
+      "logreg_2class_acc": 59.83,
+      "logreg_2class_auc": 64.88,
+      "rf_2class_acc": 60.33,
+      "rf_2class_auc": 68.13
+    }
+  }
+}
