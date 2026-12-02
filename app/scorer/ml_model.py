@@ -17,11 +17,27 @@ from sklearn.metrics.pairwise import cosine_similarity
 from sklearn.svm import LinearSVC
 
 from app.scorer.rules import (
+    SKILL_CATEGORIES,
     evaluate_sections,
     evaluate_quantification,
     extract_skills,
     evaluate_readability_and_length
 )
+
+
+_NEUTRAL_PENALTY_SKIP_WORDS = {
+    "python", "java", "sql", "mysql", "redis", "linux", "git", "docker", "c++", "golang",
+    "数据库", "运维", "开发", "编程", "编写", "常用", "工具", "框架", "接口", "测试",
+    "前端", "后端", "页面", "系统", "数据", "代码", "文档", "服务器", "软件", "平台",
+    "应用", "模块", "功能", "设计", "界面", "项目", "技术", "工程", "服务", "网络",
+    "管理", "学习", "环境", "相关", "以上", "一个", "部分", "主要"
+}
+for _cat_skills in SKILL_CATEGORIES.values():
+    for _sk in _cat_skills:
+        _NEUTRAL_PENALTY_SKIP_WORDS.add(_sk.lower())
+        for _part in re.split(r"[\s/]+", _sk.lower()):
+            if _part:
+                _NEUTRAL_PENALTY_SKIP_WORDS.add(_part)
 
 
 # Common Chinese, English, and demographic/template noise stopwords for de-biased resume modeling
@@ -348,7 +364,7 @@ class QualityEvaluator:
         top_neg_indices = np.argsort(coefs)
         for idx in top_neg_indices:
             w = vocab[idx]
-            if w in resume_tokens and coefs[idx] < -0.05:
+            if w in resume_tokens and coefs[idx] < -0.25 and str(w).lower() not in _NEUTRAL_PENALTY_SKIP_WORDS:
                 neg_signals.append(f"{w} ({coefs[idx]:.2f})")
                 if len(neg_signals) >= 5:
                     break

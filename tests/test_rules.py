@@ -1,6 +1,7 @@
 import unittest
 
 from app.scorer.rules import (
+    annotate_resume_lines,
     evaluate_competitions,
     evaluate_contact,
     evaluate_internships,
@@ -80,6 +81,23 @@ class TestRuleEngine(unittest.TestCase):
         self.assertEqual(sections["score"], 100)
         comps = evaluate_competitions(text)
         self.assertEqual(comps[0]["tier"], "T4")
+
+    def test_annotations_skip_quant_warning_in_skills_section(self):
+        text = """【专业技能】
+* 熟练掌握 Java 语言、JVM 原理、多线程并发编程与设计模式以及常用数据库
+* 熟练使用 Spring Boot, Spring Cloud, MyBatis 进行微服务架构开发与部署
+【项目经历】
+* 负责公司内部用户权限后台系统的日常业务逻辑开发与相关模块接口维护工作
+"""
+        anns = annotate_resume_lines(text)
+        skill_line_1 = next(a for a in anns if "JVM 原理" in a["text"])
+        skill_line_2 = next(a for a in anns if "Spring Boot" in a["text"])
+        proj_line = next(a for a in anns if "用户权限后台" in a["text"])
+
+        self.assertNotEqual(skill_line_1["tag"], "缺少量化数据支撑")
+        self.assertNotEqual(skill_line_2["tag"], "缺少量化数据支撑")
+        self.assertEqual(proj_line["level"], "warning")
+        self.assertEqual(proj_line["tag"], "缺少量化数据支撑")
 
 
 if __name__ == "__main__":

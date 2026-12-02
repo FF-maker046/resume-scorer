@@ -2,6 +2,7 @@ import asyncio
 import io
 import json
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 from fastapi import HTTPException, UploadFile
@@ -51,6 +52,8 @@ class TestMLAndAPI(unittest.TestCase):
     def test_api_endpoints_and_upload_limit(self):
         h = asyncio.run(health())
         self.assertEqual(h["status"], "ok")
+        self.assertEqual(h["version"], "2.1.0")
+        self.assertIsInstance(h["ocr_available"], bool)
 
         sample_resume = """张伟 | 后端开发工程师
 电话：13812345678 | 邮箱：zw@163.com
@@ -125,6 +128,32 @@ class TestMLAndAPI(unittest.TestCase):
         self.assertIn("ensemble_weights", q1)
         self.assertAlmostEqual(q1["ensemble_weights"]["text"] + q1["ensemble_weights"]["struct"], 1.0, places=2)
         self.assertGreaterEqual(q2["pass_rate"], 70)
+
+    def test_penalty_signals_exclude_neutral_tech_terms(self):
+        sample = """张三 | 后端开发工程师
+【专业技能】
+* 熟悉 Python, Java, MySQL 数据库编写、常用 Linux 运维命令与 Docker
+【工作经历】
+* 主导高并发网关与分布式缓存重构，P99 延迟从 180ms 降至 35ms，QPS 提升至 12000。
+"""
+        res = get_quality_evaluator().evaluate(sample, mode="campus")
+        joined = " ".join(res["penalty_signals"]).lower()
+        for neutral in ("python", "数据库", "编写", "常用", "运维"):
+            self.assertNotIn(neutral, joined)
+
+    def test_ocr_unavailable_friendly_error(self):
+        with patch("app.main.has_ocr_support", return_value=False), patch("app.main.extract_text", return_value=""):
+            img_file = UploadFile(filename="resume.png", file=io.BytesIO(b"fake-png-bytes"))
+            with self.assertRaises(HTTPException) as ctx_img:
+                asyncio.run(score_resume(file=img_file, text=None, jd=None, mode="auto", verify_github=False))
+            self.assertEqual(ctx_img.exception.status_code, 400)
+            self.assertIn("OCR", ctx_img.exception.detail)
+
+            pdf_file = UploadFile(filename="scan.pdf", file=io.BytesIO(b"%PDF-1.4 fake"))
+            with self.assertRaises(HTTPException) as ctx_pdf:
+                asyncio.run(score_resume(file=pdf_file, text=None, jd=None, mode="auto", verify_github=False))
+            self.assertEqual(ctx_pdf.exception.status_code, 400)
+            self.assertIn("OCR", ctx_pdf.exception.detail)
 
 
 if __name__ == "__main__":

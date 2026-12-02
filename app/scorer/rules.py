@@ -289,7 +289,25 @@ def annotate_resume_lines(text: str) -> List[Dict[str, Any]]:
     toy_pat = re.compile(r"(?:图书|学生|员工|宿舍|教务|选课|成绩|超市|酒店|仓库)?信息管理系统|豆瓣.*TOP250|简单爬虫|待办|todolist|计算器|贪吃蛇", re.I)
     t4_pat = re.compile(r"蓝桥杯.*(?:省三|省级三等奖)|优秀奖")
 
+    section_rules = [
+        ("skills", re.compile(r"^(?:【?\s*(?:专业技能|技能清单|技能特长|IT技能|技术栈|掌握技术)\s*】?)$", re.I)),
+        ("education", re.compile(r"^(?:【?\s*(?:教育背景|教育经历|学历|毕业院校)\s*】?)$", re.I)),
+        ("work", re.compile(r"^(?:【?\s*(?:工作与实习经历|工作经历|实习经历|工作经验|实习经验|工作背景|职业经历|任职经历)\s*】?)$", re.I)),
+        ("project", re.compile(r"^(?:【?\s*(?:项目经历|项目经验|主要项目|核心项目|开发经历|项目与开源经历|科研与项目)\s*】?)$", re.I)),
+        ("awards", re.compile(r"^(?:【?\s*(?:获奖证书|荣誉奖项|获奖情况|竞赛经历|荣誉证书)\s*】?)$", re.I)),
+        ("summary", re.compile(r"^(?:【?\s*(?:自我评价|个人总结|个人简介)\s*】?)$", re.I)),
+    ]
+    current_section = "unknown"
+
     for idx, line in enumerate(lines, 1):
+        # Update active section header if short header line matches
+        if len(line) <= 22:
+            cleaned_hdr = re.sub(r"[:：\s#*]", "", line)
+            for sec_key, sec_pat in section_rules:
+                if sec_pat.match(line) or sec_pat.match(cleaned_hdr):
+                    current_section = sec_key
+                    break
+
         level = "neutral"
         tag = ""
         tip = ""
@@ -297,6 +315,7 @@ def annotate_resume_lines(text: str) -> List[Dict[str, Any]]:
         has_quant = _has_business_quant(line)
         has_action = any(v in line for v in ACTION_VERBS)
         has_weak = any(w in line for w in WEAK_ACTION_PHRASES)
+        is_skill_list_line = bool(re.match(r"^(?:[*•\-]\s*)?(?:技术栈|熟练|熟悉|精通|掌握)[：:\s]?", line) and current_section == "skills")
 
         if toy_pat.search(line):
             level = "danger"
@@ -322,7 +341,14 @@ def annotate_resume_lines(text: str) -> List[Dict[str, Any]]:
             level = "good"
             tag = "开源代码凭证"
             tip = "附带开源仓库链接显著提升真实性，建议保持仓库 README 图文清晰并持续提交。"
-        elif re.search(r"^(?:描述|职责|内容|[*]|\-|•)", line) and len(line) > 28 and not has_quant:
+        elif (
+            current_section in ("work", "project", "unknown")
+            and not is_skill_list_line
+            and not re.match(r"^(?:[*•\-]\s*)?技术栈[：:]", line)
+            and re.search(r"^(?:描述|职责|内容|[*]|\-|•)", line)
+            and len(line) > 28
+            and not has_quant
+        ):
             level = "warning"
             tag = "缺少量化数据支撑"
             tip = "这段描述偏纯文字叙述，建议补充具体技术指标（如：准确率变化、响应耗时 ms、吞吐 QPS 或数据集规模）。"

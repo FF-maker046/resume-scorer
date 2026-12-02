@@ -3,6 +3,7 @@ Comprehensive resume document parser:
 Supports Word (.docx, .doc), PDF (text & OCR scanned), Plain text, and Images (.jpg, .png).
 Handles Word Drawing Canvas, Shapes, Grouped Text Boxes, and Tables.
 """
+import importlib.util
 import io
 import os
 import re
@@ -12,6 +13,11 @@ from typing import Optional
 
 # Lock to prevent concurrent Windows COM Office automation collisions
 _COM_LOCK = threading.Lock()
+
+
+def has_ocr_support() -> bool:
+    """Return True if RapidOCR runtime is installed for image/scanned-PDF extraction."""
+    return importlib.util.find_spec("rapidocr_onnxruntime") is not None
 
 
 def normalize_extracted_text(text: str) -> str:

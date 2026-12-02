@@ -9,7 +9,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, JSONResponse
 
-from app.scorer.parser import extract_text
+from app.scorer.parser import extract_text, has_ocr_support
 from app.scorer.rules import run_rule_evaluation
 from app.scorer.project_evaluator import evaluate_all_projects
 from app.scorer.ml_model import (
@@ -48,7 +48,12 @@ async def root():
 
 @app.get("/api/health")
 async def health():
-    return {"status": "ok", "app": "Resume Scorer", "version": "1.0.0"}
+    return {
+        "status": "ok",
+        "app": "Resume Scorer",
+        "version": app.version,
+        "ocr_available": has_ocr_support()
+    }
 
 
 @app.get("/api/sample")
@@ -111,6 +116,18 @@ def _evaluate_resume_sync(
         resume_text = raw_text.strip()
 
     if not resume_text or len(resume_text.strip()) < 10:
+        if filename:
+            lower_fn = filename.lower()
+            if lower_fn.endswith((".png", ".jpg", ".jpeg", ".webp", ".bmp")) and not has_ocr_support():
+                raise HTTPException(
+                    status_code=400,
+                    detail="当前线上环境未启用图片 OCR 识别，请上传文本型 PDF / Word / TXT，或直接粘贴简历文本。"
+                )
+            if lower_fn.endswith(".pdf") and not has_ocr_support():
+                raise HTTPException(
+                    status_code=400,
+                    detail="未能从该 PDF 提取到文字（可能为纯图片扫描件，且当前线上环境未启用 OCR），请上传文本型 PDF / Word，或直接粘贴简历文本。"
+                )
         raise HTTPException(status_code=400, detail="未检测到有效简历文本，请粘贴内容或上传支持的文件 (PDF / Word / TXT)")
 
     # 1. Rule Engine, Internships & Line Annotations Evaluation

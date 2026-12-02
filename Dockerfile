@@ -13,7 +13,7 @@ RUN pip install --no-cache-dir --upgrade pip && \
 COPY --chown=user:user . .
 USER user
 
-RUN python -c "import jieba; jieba.initialize()"
+RUN python train_model.py
 
 EXPOSE 7860
 
