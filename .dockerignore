@@ -1,0 +1,13 @@
+.git/
+.github/
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+.pytest_cache/
+tests/
+docs/
+data/*.bak.json
+data/public_benchmarks/*.json
+*.md

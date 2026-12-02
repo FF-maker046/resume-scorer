@@ -1,40 +1,86 @@
-# Resume Scorer 简历智能评分与诊断系统
+<div align="center">
 
-> **基于「规则引擎 + 轻量机器学习 (scikit-learn) + 项目四维防伪诊断」的简历质量评估与优化 Web 应用。**
->
-> 零大模型 API 消耗、毫秒级本地响应、高度可解释，覆盖多格式文档解析、STAR 量化检测、防概念堆砌与 GitHub 仓库实时探活。
+# Resume Scorer
 
----
+### 轻量、极速、可解释的智能简历评分与优化系统
 
-## 核心特性
+[![CI](https://github.com/FF-maker046/resume-scorer/actions/workflows/ci.yml/badge.svg)](https://github.com/FF-maker046/resume-scorer/actions/workflows/ci.yml)
+![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-0.110%2B-009688?logo=fastapi&logoColor=white)
+![scikit-learn](https://img.shields.io/badge/scikit--learn-1.4%2B-F7931E?logo=scikitlearn&logoColor=white)
+![Zero LLM](https://img.shields.io/badge/LLM_API-Zero_Cost-10B981)
+![License](https://img.shields.io/badge/License-MIT-blue.svg)
 
-1. **多格式简历解析（含脏排版容错）**
-   - 支持 **PDF**（PyMuPDF 双栏坐标防交错重排 + `pypdf` 备用 + 可选 RapidOCR 扫描件兜底）、**Word (`.docx` / `.doc`)**（段落、表格、`w:txbxContent` 文本框及 Windows COM / `olefile` 降级）、**图片 (`.png` / `.jpg` / `.webp`)** 与 **纯文本 (`.txt`)**。
-   - 限制单文件上传上限（10 MB），所有 CPU/IO 解析与评分任务通过线程池调度，不阻塞 FastAPI 事件循环。
-2. **规则引擎与逐行批注诊断**
-   - **结构与联系方式**：检测基本信息、教育背景、专业技能、项目经历、实习与工作五大板块；正则识别手机与邮箱。
-   - **STAR 量化分析**：剔除日期、团队人数、`TOP250` 等非业务数字噪音后，统计主动行动词与真实性能/业务量化指标。
-   - **多赛道技能提取**：覆盖后端、前端、数据与算法、C++与嵌入式、客户端、网络安全、测试运维、产品运营 8 大方向，精准处理 `C++` / `C#` / `Node.js` / `CI/CD` / `Go` 等词边界。
-   - **实习企业与白名单竞赛分档**：严格限定在工作/实习经历区块内识别 `T1/T2/T3` 企业背书（避免项目中的外部 API 或仿写项目误判）；基于教育部白名单赛事标准对 ACM/蓝桥杯/数模/CCF CSP 等进行 `T1–T4` 含金量评级。
-   - **逐行红黄绿高亮批注**：在原简历上定位高分 STAR 句、弱动词（“参与了/协助/了解”）与模板化课设预警。
-3. **项目经历四维深度诊断与防伪**
-   - **技术难度评级（L1–L4）**：区分入门课设（L1）、教程复现/API 套壳（L2）、工业级落地/硬核实训（L3）与底层自研/AI Infra/顶会 SOTA（L4）。
-   - **防概念堆砌（Claim-Evidence Coupling）**：出现顶级技术名词但缺少问题背景或量化指标佐证时，强制降级至 L2 并触发防注水警示。
-   - **GitHub 仓库实时探活**：并发探测开源仓库状态（原创 / Fork / 空壳 `<=5KB` / 404 不存在），支持通过环境变量 `GITHUB_TOKEN` 提升 API 配额，4.0s 超时自动降级。
-4. **去偏校准机器学习模型群**
-   - **去模板化双模质量预测与 OOF 自适应融合**：在 135 份去偏平衡语料上融合 TF-IDF（屏蔽`学生`/`求职意向`/`至今`等身份模板伪特征词）与 10 维去模板化内容深度密度特征，使用 `CalibratedClassifierCV` 概率校准并在训练集内部基于 5 折 Out-Of-Fold LogLoss 自动寻优双分支权重，同时比对校招/社招高分基准质心。
-   - **8 赛道岗位自动识别**：基于均衡种子语料，采用 `(1, 2)` n-gram TF-IDF + `LinearSVC` 边距温度缩放 Softmax 预测候选人最契合的职业方向概率分布。
-   - **双对称 JD 语义匹配**：融合词级 TF-IDF、字符 n-gram（3–5）余弦相似度、同义词归一化（如 `K8s ↔ Kubernetes`、`LLM ↔ 大语言模型`）与核心硬技能覆盖率。
+<p>
+  <a href="#-界面预览">界面预览</a> •
+  <a href="#-为什么选择-resume-scorer">方案对比</a> •
+  <a href="#-核心亮点">核心亮点</a> •
+  <a href="#-系统架构">系统架构</a> •
+  <a href="#-公开基准评测">基准评测</a> •
+  <a href="#-一键部署到公网">公网部署</a> •
+  <a href="#-本地快速启动">快速启动</a>
+</p>
+
+</div>
 
 ---
 
-## 系统架构
+**Resume Scorer** 是一款面向求职诊断与简历打磨场景的开源 Web 工具：无需任何大模型 API Key，纯本地毫秒级完成**多格式文档解析、六维质量评分、岗位赛道识别、JD 语义匹配、项目防注水四维诊断、GitHub 仓库实时探活**以及**逐行红黄绿高亮批注**。
+
+## 📸 界面预览
+
+### 1. 综合竞争力评分、六维雷达图与人岗语义匹配
+> 自动识别职业赛道与目标 JD 同义词（如 `Spring Boot ↔ spring微服务`、`Redis ↔ 分布式缓存`），输出综合评分与六维雷达图。
+
+![综合竞争力评分与六维雷达图](docs/screenshots/01-overview-radar.png)
+
+### 2. ML 质量预测溯源、实习含金量与项目四维诊断
+> 展示初筛通过概率、正向高分特征词（`核心`、`主导`、`耗时` 等）、实习企业分档及项目 `L1–L4` 深度诊断。
+
+![ML 质量预测与项目四维诊断](docs/screenshots/02-ml-and-projects.png)
+
+### 3. 简历原文逐行高亮批注与针对性优化建议
+> 逐行标注优异学术/开源背书（绿）、弱动词与缺量化表达（黄）、模板化课设预警（红），并支持历史修改分数追踪对比。
+
+![逐行高亮批注与优化建议](docs/screenshots/03-annotations-and-tips.png)
+
+---
+
+## ⚖️ 为什么选择 Resume Scorer？
+
+| 对比维度 | 传统纯关键词工具 | 通用大模型 API 套壳 | **Resume Scorer（本项目）** |
+| :--- | :---: | :---: | :---: |
+| **响应速度** | 极快（毫秒级） | 较慢（2–10 秒） | **毫秒级本地推理**（GitHub 探活 4s 自动降级） |
+| **使用成本** | 免费 | 持续消耗 Token 费用 | **零大模型 API 消耗**，完全免费自部署 |
+| **结果稳定性 & 可解释性** | 稳定但机械 | 评分波动大、黑盒打分 | **可复现概率校准 + 特征词权重溯源 + 逐行批注** |
+| **防堆砌 & 防伪造** | 易被关键词堆砌刷高分 | 仅从文字面判断 | **Claim-Evidence 耦合检测 + GitHub API 实测探活** |
+| **隐私安全** | 本地运行 | 简历需发往第三方 LLM | **支持完全离线本地运行，数据不外泄** |
+
+---
+
+## ✨ 核心亮点
+
+- **📄 脏排版多格式解析**
+  - 支持 **PDF**（PyMuPDF 双栏坐标防交错重排 + `pypdf` 备用 + 可选 RapidOCR 扫描件兜底）、**Word (`.docx` / `.doc`)**（遍历正文、表格、`w:txbxContent` 文本框及 Windows COM / `olefile` 降级）、**图片 (`.png` / `.jpg` / `.webp`)** 与 **TXT**。
+- **📏 面向国内招聘的规则与批注引擎**
+  - **STAR 量化去噪**：自动剔除年份日期、团队人数、`TOP250` 等非业务数字噪音，精确识别真实业务与性能收益指标。
+  - **实习与白名单竞赛分档**：严格限定在实习/工作区块内识别 `T1/T2/T3` 企业背书（杜绝把项目里提到的 `OpenAI API`、`仿网易云` 误判为大厂实习）；依据教育部白名单赛事标准对 ACM/蓝桥杯/数模/CCF CSP 等进行 `T1–T4` 评级。
+- **🔍 项目四维深度诊断 & GitHub 防伪**
+  - 从**技术难度（L1–L4）、真实性防虚构、工程生命周期（5 阶段）、岗位匹配度**四维拆解每个项目；对空堆 `vLLM` / `CUDA` 等名词但无量化/痛点证据的项目自动触发防注水降级。
+  - 并发调用 GitHub REST API 探活开源链接，自动辨别**原创活跃仓库 / Fork / 空壳（≤5KB）/ 404 不存在**。
+- **🧠 去偏校准轻量 ML 模型群**
+  - 在 135 份去偏平衡语料（屏蔽`学生`/`求职意向`/`至今`等身份模板伪特征词）上融合 TF-IDF 与 **10 维去模板化内容深度密度特征**，采用 `CalibratedClassifierCV` 概率校准 + 训练集内部 5 折 **OOF 自适应融合权重**，并分别比对校招/社招双基准质心。
+  - 8 赛道岗位分类采用 `(1, 2)` n-gram TF-IDF + `LinearSVC` 温度缩放 Softmax；JD 匹配采用词/字符 n-gram 双对称 TF-IDF + 技术同义词归一化。
+
+---
+
+## 🏗️ 系统架构
 
 ```mermaid
 flowchart LR
     Input["简历上传/粘贴 + 目标 JD"] --> Parser["多格式解析器 (PDF双栏/Docx/Doc/OCR)"]
     Parser --> Rules["规则引擎 (结构/STAR/技能/实习区块/竞赛T1-T4)"]
-    Parser --> ML["ML 引擎 (8赛道分类 + 校准质量预测 + 双模态质心)"]
+    Parser --> ML["ML 引擎 (LinearSVC 8赛道 + 去模板化校准质量预测)"]
     Parser --> Proj["项目 4D 诊断 (L1-L4难度/防堆砌/生命周期)"]
     Proj --> GH["GitHub REST API 并发探活 (4s超时降级)"]
     Input --> JD["JD 语义匹配 (词/字对称TF-IDF + 同义词归一化)"]
@@ -47,67 +93,89 @@ flowchart LR
 
 ---
 
-## 模型与 6 组公开基准评测表现
+## 📊 公开基准评测
 
-所有评测均在严格划分下执行（`TfidfVectorizer` 仅在训练集/折内拟合，无数据泄露；测试脚本见 [`evaluate_benchmarks.py`](data/public_benchmarks/evaluate_benchmarks.py) 与 [`evaluate_unseen_benchmarks.py`](data/public_benchmarks/evaluate_unseen_benchmarks.py)，完整数据见 [`benchmark_report.json`](data/public_benchmarks/benchmark_report.json) 与 [`unseen_benchmark_report.json`](data/public_benchmarks/unseen_benchmark_report.json)）：
+所有实验均严格区分训练集与测试集（`TfidfVectorizer` 仅在训练集/折内拟合，零数据泄露）：
 
-| 评测实验 | 数据集与划分 | 实测指标 | 说明与客观局限 |
-| :--- | :--- | :--- | :--- |
-| **本地校准模型交叉验证** | 去偏平衡中文语料 135 份（正 74 / 负 61），5 折 CV & 80/20 留出集（n=27） | **5折 CV Acc: 99.26% \| F1: 99.33% \| AUC: 99.91% \| Brier: 0.0274**（OOF 自适应权重 `0.75/0.25`） | 留出集 Acc **100.0%**；样本规模偏中小，主要反映中文简历工程深度的区分能力 |
-| **FairCV 外部零样本盲测** | 59 份独立去重中文简历（极低→极高 5 档，仅用非 FairCV 本地 90 份训练） | 综合分 Spearman **ρ = 0.800**（线上模型 **ρ = 0.817**，ML 通过率 **ρ = 0.775**）；8 赛道零样本 **Top-1: 98.3% (58/59), Top-2: 100.0%** | 极低档均分 60.4（ML 通过率 31.3%）→ 极高档 81.1（ML 通过率 82.1%），呈现清晰单调梯度 |
-| **中文互斥跨源迁移盲测** | 本地 90 份 ↔ FairCV 高低梯队 45 份（完全互斥） | 本地→FairCV: **Acc 86.67% \| F1 88.46% \| AUC 99.01%**（结构单模 `80.0%`）；FairCV→本地: **Acc 86.67% \| F1 88.68% \| AUC 94.32%**（结构单模 `78.89%`） | 去模板化内容密度特征与 OOF 自适应权重显著消除了早期跨源域漂移 |
-| **Meghdad-DTU 24 类岗位识别** | `Meghdad-DTU/Resume_classification` 官方 Train 1,737 → Test 497 | `Calibrated LinearSVC` **Top-1: 71.03% \| Top-3: 89.13% \| Weighted-F1: 70.82%**（较 LogReg +5.24%） | IT/设计/建筑等专业壁垒强类别 F1 达 86–88%；泛咨询/BPO 类受词袋特征上限制约 |
-| **netsol 简历-JD 匹配与评分** | `netsol/resume-score-details` 392 组（80/20 划分：Train 313 / Test 79） | 无监督 `JDMatcher`: **AUC 79.12% \| ρ = 0.619**；有监督 OOF 集成 (`0.8/0.2`): **Acc 96.20% \| AUC 99.87% \| Brier 0.0327** | 相比固定 `50/50`（Brier 0.0684），OOF 自适应加权明显改善概率校准度 |
-| **SantoshDN 录用决策盲测** | `SantoshDN/ai-resume-screening` 1,000 条（Train 800 / Test 200，**排除 AI Score 入模**） | 纯文本 AUC 仅 49.71%；OOF 自适应集成 (`0.0/1.0`): **Acc 96.50% \| F1 97.83% \| AUC 99.55% \| Brier 0.0247**，与独立 AI Score **ρ = 0.916** | 验证了结构化深度特征与 OOF 自动屏蔽失效文本分支的关键价值（固定 `50/50` 为 ρ=0.782 / Brier 0.0604） |
-| **JD-Fit & Screening-1000** | `resume-job-description-fit` 官方 Test 600 & `Resume-Screening` 1,000（80/20） | 无监督 `JDMatcher` Good vs No Fit **AUC 63.65%**（有监督 RF 68.13%）；Screening Baseline **Acc 57.0% \| AUC 62.57%** | 证实轻量 TF-IDF 模型在英文长文本隐含语义推理与高噪通用筛查上存在天花板 |
+| 评测基准 | 任务与划分 | 核心实测结果 |
+| :--- | :--- | :--- |
+| **FairCV 中文外部零样本盲测** | 59 份独立简历（仅用非 FairCV 本地 90 份训练） | 综合分 Spearman **ρ = 0.800**（线上模型 **0.817**）；8 赛道零样本 **Top-1: 98.3% (58/59), Top-2: 100.0%** |
+| **中文互斥跨源迁移盲测** | 本地 90 份 ↔ FairCV 高低梯队 45 份（完全互斥） | 本地→FairCV: **Acc 86.67% \| AUC 99.01%**；FairCV→本地: **Acc 86.67% \| AUC 94.32%**（结构单模由 46–51% 提升至 79–80%） |
+| **Meghdad-DTU 24 类岗位识别** | 官方 Train 1,737 → Test 497（24 个跨行业岗位） | `Calibrated LinearSVC` **Top-1: 71.03% \| Top-3: 89.13% \| Weighted-F1: 70.82%** |
+| **netsol 简历-JD 匹配与评分** | 392 组简历-JD 对（80/20 划分：Train 313 / Test 79） | 无监督 `JDMatcher` **AUC 79.12% \| ρ = 0.619**；有监督 OOF 集成 **Acc 96.20% \| AUC 99.87% \| Brier 0.0327** |
+| **SantoshDN 录用决策盲测** | 1,000 条（Train 800 / Test 200，**排除 AI Score 入模**） | OOF 自适应集成 (`0.0/1.0`) **Acc 96.50% \| AUC 99.55% \| Brier 0.0247**，与独立 AI Score **ρ = 0.916** |
+
+<details>
+<summary>点击展开：查看全部 6 组公开基准完整消融数据、固定平权 vs OOF 自适应对比及局限性分析</summary>
+
+1. **本地去偏平衡中文语料（135 份：正 74 / 负 61）**
+   - 5 折 CV：`Acc = 99.26% | F1 = 99.33% | AUC = 99.91% | Brier = 0.0274`（学得 OOF 权重 `text=0.75 / struct=0.25`，Brier 优于固定 50/50 的 `0.0281`）
+   - 80/20 留出测试（n=27）：`Acc = 100.00% | F1 = 100.00% | AUC = 100.00% | Brier = 0.0265`
+2. **FairCV 59 份各梯队均分（严格零样本 vs 线上模型）**
+   - 极低(11) `60.4 / 54.8` → 低(11) `64.3 / 56.9` → 中(14) `78.6 / 78.1` → 高(14) `79.5 / 79.6` → 极高(9) `81.1 / 81.0`；ML 通过率从 `31.3%` 单调升至 `82.1%`。
+3. **OOF 自适应融合 vs 固定 50/50 消融对比**
+   - `netsol`：固定 `50/50`（AUC `99.07%` / Brier `0.0684` / ρ `0.221`）→ OOF 自适应 `0.8/0.2`（**AUC `99.87%` / Brier `0.0327` / ρ `0.274`**）。
+   - `SantoshDN`：纯文本单模失效（AUC `49.71%`），固定 `50/50`（Acc `96.00%` / Brier `0.0604` / ρ `0.782`）→ OOF 自适应 `0.0/1.0` 自动屏蔽失效文本分支（**Acc `96.50%` / Brier `0.0247` / ρ `0.916`**）。
+4. **英文长文本天花板基准（能力边界诚实评估）**
+   - `cnamuangtoun/resume-job-description-fit` 官方 Test 600 条：无监督 `JDMatcher` 区分 Good vs No Fit **ROC-AUC = 63.65%**（有监督 RF 2 分类 AUC = 68.13%）。
+   - `AzharAli05/Resume-Screening-Dataset` 1,000 条（80/20）：Baseline TF-IDF + LogReg **Acc = 57.00% | AUC = 62.57%**。
+   - **结论**：轻量级词面/TF-IDF 模型在结构规范与特征工程清晰的任务上极具性价比，但在复杂英文长文本的隐含语义推理上存在天然边界。
+
+评测脚本与完整报告：[`evaluate_benchmarks.py`](data/public_benchmarks/evaluate_benchmarks.py) · [`evaluate_unseen_benchmarks.py`](data/public_benchmarks/evaluate_unseen_benchmarks.py) · [`benchmark_report.json`](data/public_benchmarks/benchmark_report.json) · [`unseen_benchmark_report.json`](data/public_benchmarks/unseen_benchmark_report.json)
+
+</details>
 
 ---
 
-## 技术栈
+## ☁️ 一键部署到公网
 
-- **后端服务**：Python 3.10+ / FastAPI / Uvicorn
-- **机器学习与 NLP**：scikit-learn / jieba / NumPy / joblib
-- **文档解析**：PyMuPDF (`pymupdf`) / `pypdf` / `python-docx` / `olefile`（可选 `rapidocr-onnxruntime`、`pywin32`）
-- **前端界面**：原生 HTML5 + Tailwind CSS (CDN) + Chart.js + FontAwesome
+仓库已内置同时兼容 **Render** 与 **Hugging Face Spaces (Docker, 端口 `7860`)** 的标准容器配置：
+
+- **方式 1：Render 免费一键部署（推荐）**
+
+  [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/FF-maker046/resume-scorer)
+
+  点击上方按钮登录 Render 后会自动读取 [`render.yaml`](render.yaml) 与 [`Dockerfile`](Dockerfile) 构建并分配公网 HTTPS 域名。
+
+- **方式 2：Hugging Face Spaces 免费 Docker 部署**
+  1. 在 [Hugging Face Spaces](https://huggingface.co/new-space) 新建 Space，SDK 选择 **Docker (Blank)**；
+  2. 将本仓库代码（含 [`Dockerfile`](Dockerfile)）推送或关联至该 Space；
+  3. 容器自动在端口 `7860` 启动服务并生成公网访问页面。
 
 ---
 
-## 快速启动
+## 🚀 本地快速启动
 
-### 1. 安装核心依赖
+### 1. 本地 Python 运行
 
 ```bash
 git clone https://github.com/FF-maker046/resume-scorer.git
 cd resume-scorer
 pip install -r requirements.txt
-```
+# （可选）启用扫描件 PDF / 图片 OCR 或 Windows .doc COM 解析
+# pip install -r requirements-optional.txt
 
-如需启用**扫描件 PDF / 图片 OCR** 或 **Windows 下复杂 `.doc` 形状文本框提取**，可额外安装可选依赖：
-
-```bash
-pip install -r requirements-optional.txt
-```
-
-### 2. 启动 Web 服务
-
-```bash
 python run.py
 # Windows 若使用 py 启动器: py run.py
 ```
 
-启动后在浏览器访问：[http://127.0.0.1:8000](http://127.0.0.1:8000)
+启动后访问：[http://127.0.0.1:8000](http://127.0.0.1:8000)
 
-> **提示（可选）**：GitHub 未认证 API 限流为 60 次/小时。若需高频使用 GitHub 仓库探活，可在启动前设置环境变量：
-> ```bash
-> export GITHUB_TOKEN=your_github_personal_access_token
-> ```
-
-### 3. 运行自动化测试与模型重训
+### 2. Docker 本地运行
 
 ```bash
-# 运行全部单元测试与 API 回归测试（无需额外测试框架即可运行）
+docker build -t resume-scorer .
+docker run -p 7860:7860 resume-scorer
+```
+
+### 3. 环境变量、测试与模型重训
+
+```bash
+# （可选）配置 GitHub Token 提升开源仓库探活 API 速率限制
+export GITHUB_TOKEN=your_github_personal_access_token
+
+# 运行全部 14 项单元测试与 API 回归测试
 python -m unittest discover -s tests -v
-# 或安装 pytest 后运行: pytest -v
 
 # （可选）重新平衡语料、训练校准模型与跑公开基准评测
 python data/balance_corpus.py
@@ -117,48 +185,43 @@ python data/public_benchmarks/evaluate_benchmarks.py
 
 ---
 
-## 项目结构
+<details>
+<summary>📂 点击查看项目目录结构</summary>
 
 ```text
 resume-scorer/
 ├── .github/workflows/
-│   └── ci.yml                       # GitHub Actions 自动回归测试
+│   └── ci.yml                              # GitHub Actions 自动回归测试
 ├── app/
-│   ├── main.py                      # FastAPI 入口（lifespan 预热、线程池异步化、10MB 上传限制）
+│   ├── main.py                             # FastAPI 入口（lifespan 预热、线程池异步化、10MB 上传限制）
 │   ├── models/
-│   │   └── quality_model.joblib     # 校准后的质量分类模型与校招/社招双基准向量
+│   │   └── quality_model.joblib            # 校准质量分类模型、OOF 融合权重与双模态质心
 │   ├── scorer/
-│   │   ├── parser.py                # PDF(双栏/OCR)/Word(.docx/.doc)/图片/TXT 解析器
-│   │   ├── rules.py                 # 规则引擎（结构、STAR量化、技能、实习分档、竞赛T1-T4、逐行批注）
-│   │   ├── project_evaluator.py     # 项目四维诊断（L1-L4、防概念堆砌、GitHub 实时探活）
-│   │   └── ml_model.py              # 8赛道分类、去偏质量评估、双对称 JDMatcher
+│   │   ├── parser.py                       # PDF(双栏/OCR)/Word(.docx/.doc)/图片/TXT 解析器
+│   │   ├── rules.py                        # 规则引擎（结构、STAR量化、技能、实习分档、竞赛T1-T4、逐行批注）
+│   │   ├── project_evaluator.py            # 项目四维诊断（L1-L4、防概念堆砌、GitHub 实时探活）
+│   │   └── ml_model.py                     # LinearSVC 8赛道分类、去模板化质量评估、双对称 JDMatcher
 │   └── static/
-│       └── index.html               # 响应式 Web 前端、雷达图与本地历史对比
+│       └── index.html                      # 响应式 Web 前端、雷达图与本地历史对比
 ├── data/
-│   ├── balance_corpus.py            # 正负语料校招/社招平衡脚本
-│   ├── merge_faircv.py              # FairCV 去偏合并脚本
-│   ├── rebuild_corpus.py            # 原始语料清洗扩充脚本
-│   ├── resumes_corpus.json          # 去偏平衡后的中文简历语料库（135 份）
-│   └── public_benchmarks/
-│       ├── evaluate_benchmarks.py        # FairCV / Screening / JD-Fit 严格零泄露评测脚本
-│       ├── evaluate_unseen_benchmarks.py # Meghdad-DTU / netsol / SantoshDN 评测脚本
-│       ├── fetch_public_datasets.py      # 公开数据集获取脚本
-│       ├── fetch_unseen_datasets.py      # 扩展公开数据集获取脚本
-│       ├── benchmark_report.json         # 基础 3 组公开基准评测报告
-│       └── unseen_benchmark_report.json  # 扩展 3 组公开基准评测报告
-├── tests/
-│   ├── test_rules.py                # 技能边界、实习防误判、量化去噪与竞赛分档测试
-│   ├── test_project_evaluator.py    # 项目切分、防堆砌与 GitHub 探活 Mock 测试
-│   └── test_ml_and_api.py           # 赛道识别、JD匹配、去偏停用词与 FastAPI 接口测试
-├── train_model.py                   # 模型训练、概率校准与特征权重分析脚本
-├── run.py                           # 本地一键启动脚本
-├── requirements.txt                 # 核心运行依赖
-├── requirements-optional.txt        # OCR / Windows COM / 测试可选依赖
-└── README.md
+│   ├── balance_corpus.py                   # 正负语料校招/社招平衡脚本
+│   ├── merge_faircv.py                     # FairCV 去偏合并脚本
+│   ├── rebuild_corpus.py                   # 原始语料清洗扩充脚本
+│   ├── resumes_corpus.json                 # 去偏平衡中文简历语料库（135 份）
+│   └── public_benchmarks/                  # 6 组公开基准获取、评测脚本与 JSON 报告
+├── docs/screenshots/                       # README 展示高清界面截图
+├── tests/                                  # 14 项单元测试与 API 回归测试
+├── Dockerfile                              # 兼容 HF Spaces (7860) 与 Render ($PORT) 的生产镜像
+├── .dockerignore
+├── render.yaml                             # Render 一键 Blueprint 部署配置
+├── train_model.py                          # 模型训练、OOF 权衡寻优与概率校准脚本
+├── run.py                                  # 本地一键启动脚本
+├── requirements.txt                        # 核心运行依赖
+└── requirements-optional.txt               # OCR / Windows COM / 测试可选依赖
 ```
 
----
+</details>
 
-## 开源许可
+## 📄 开源许可
 
-MIT License.
+本项目基于 [MIT License](https://opensource.org/licenses/MIT) 开源。
