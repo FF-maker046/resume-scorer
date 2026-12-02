@@ -4,6 +4,8 @@
 
 ### 轻量、极速、可解释的智能简历评分与优化系统
 
+[![Live Demo](https://img.shields.io/badge/Live_Demo-在线体验-4F46E5?style=for-the-badge&logo=render&logoColor=white)](https://resume-scorer-gtmi.onrender.com)
+
 [![CI](https://github.com/FF-maker046/resume-scorer/actions/workflows/ci.yml/badge.svg)](https://github.com/FF-maker046/resume-scorer/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.110%2B-009688?logo=fastapi&logoColor=white)
@@ -12,12 +14,17 @@
 ![License](https://img.shields.io/badge/License-MIT-blue.svg)
 
 <p>
+  <strong>🌐 公网在线体验：<a href="https://resume-scorer-gtmi.onrender.com">https://resume-scorer-gtmi.onrender.com</a></strong><br/>
+  <sub>（托管于 Render 免费实例，若长时间无人访问，首次打开需等待约 50 秒自动唤醒）</sub>
+</p>
+
+<p>
   <a href="#-界面预览">界面预览</a> •
   <a href="#-为什么选择-resume-scorer">方案对比</a> •
   <a href="#-核心亮点">核心亮点</a> •
   <a href="#-系统架构">系统架构</a> •
   <a href="#-公开基准评测">基准评测</a> •
-  <a href="#-一键部署到公网">公网部署</a> •
+  <a href="#-在线演示与一键部署">在线体验</a> •
   <a href="#-本地快速启动">快速启动</a>
 </p>
 
@@ -127,9 +134,11 @@ flowchart LR
 
 ---
 
-## ☁️ 一键部署到公网
+## ☁️ 在线演示与一键部署
 
-仓库已内置同时兼容 **Render** 与 **Hugging Face Spaces (Docker, 端口 `7860`)** 的标准容器配置：
+- **🌐 线上公网体验地址**：[https://resume-scorer-gtmi.onrender.com](https://resume-scorer-gtmi.onrender.com)（Render Singapore 节点免费容器托管；闲置休眠后首次请求约需 50 秒唤醒）
+
+仓库已内置同时兼容 **Render** 与 **Hugging Face Spaces (Docker, 端口 `7860`)** 的标准容器配置，欢迎一键 Fork 部署你自己的实例：
 
 - **方式 1：Render 免费一键部署（推荐）**
 
