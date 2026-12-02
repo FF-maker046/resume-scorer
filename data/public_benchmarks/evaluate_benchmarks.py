@@ -15,19 +15,20 @@ import sys
 from collections import defaultdict
 
 import numpy as np
-from sklearn.ensemble import HistGradientBoostingClassifier, RandomForestClassifier
+from sklearn.calibration import CalibratedClassifierCV
+from sklearn.ensemble import RandomForestClassifier
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import (
     accuracy_score,
+    brier_score_loss,
     confusion_matrix,
     f1_score,
     precision_score,
     recall_score,
     roc_auc_score,
 )
-from sklearn.model_selection import train_test_split
-from sklearn.preprocessing import StandardScaler
+from sklearn.model_selection import StratifiedKFold, train_test_split
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, PROJECT_ROOT)
@@ -35,33 +36,17 @@ sys.path.insert(0, PROJECT_ROOT)
 from app.scorer.ml_model import (
     JDMatcher,
     compute_composite_score,
+    extract_structural_features,
     get_quality_evaluator,
     get_role_classifier,
     jieba_tokenize,
     normalize_tech_terms,
+    optimize_ensemble_weights,
 )
 from app.scorer.project_evaluator import evaluate_all_projects
-from app.scorer.rules import evaluate_contact, evaluate_quantification, evaluate_readability_and_length, evaluate_sections, extract_skills, run_rule_evaluation
+from app.scorer.rules import run_rule_evaluation
 
 BENCH_DIR = os.path.dirname(os.path.abspath(__file__))
-
-
-def extract_struct_feats(text: str) -> np.ndarray:
-    contact = evaluate_contact(text)
-    sections = evaluate_sections(text)
-    quant = evaluate_quantification(text)
-    skills = extract_skills(text)
-    readability = evaluate_readability_and_length(text)
-    return np.array([
-        contact["score"] / 100.0,
-        sections["score"] / 100.0,
-        min(1.0, quant["quant_count"] / 5.0),
-        min(1.0, quant["action_count"] / 6.0),
-        min(1.0, quant["star_count"] / 3.0),
-        min(1.0, skills["total_count"] / 10.0),
-        min(1.0, readability["char_count"] / 1500.0),
-        readability["score"] / 100.0,
-    ], dtype=float)
 
 
 def spearman_corr(x, y):
@@ -109,37 +94,124 @@ FAIRCV_TO_TRACK = {
 }
 
 
+def _fit_chinese_dual_with_oof(X_tr_txt, y_tr):
+    """Fit calibrated text/struct branches and learn OOF weights strictly inside training set."""
+    X_tr_st = np.array([extract_structural_features(t) for t in X_tr_txt])
+    min_cls = int(min((y_tr == 1).sum(), (y_tr == 0).sum()))
+    n_splits = max(2, min(5, min_cls))
+    skf = StratifiedKFold(n_splits=n_splits, shuffle=True, random_state=42)
+
+    oof_t = np.zeros(len(X_tr_txt), dtype=float)
+    oof_s = np.zeros(len(X_tr_txt), dtype=float)
+    for tr_i, va_i in skf.split(X_tr_txt, y_tr):
+        fv = TfidfVectorizer(tokenizer=jieba_tokenize, token_pattern=None, min_df=1, max_features=1500, sublinear_tf=True)
+        X_ft = fv.fit_transform([X_tr_txt[i] for i in tr_i])
+        X_fv = fv.transform([X_tr_txt[i] for i in va_i])
+        inner_cv = max(2, min(3, int(min((y_tr[tr_i] == 1).sum(), (y_tr[tr_i] == 0).sum()))))
+        ct = CalibratedClassifierCV(LogisticRegression(C=1.0, max_iter=500, class_weight="balanced"), method="sigmoid", cv=inner_cv)
+        ct.fit(X_ft, y_tr[tr_i])
+        cs = CalibratedClassifierCV(
+            RandomForestClassifier(n_estimators=100, random_state=42, max_depth=5, min_samples_leaf=2, class_weight="balanced"),
+            method="sigmoid",
+            cv=inner_cv,
+        )
+        cs.fit(X_tr_st[tr_i], y_tr[tr_i])
+        oof_t[va_i] = ct.predict_proba(X_fv)[:, 1]
+        oof_s[va_i] = cs.predict_proba(X_tr_st[va_i])[:, 1]
+
+    weights = optimize_ensemble_weights(oof_t, oof_s, y_tr)
+
+    vec = TfidfVectorizer(tokenizer=jieba_tokenize, token_pattern=None, min_df=1, max_features=1500, sublinear_tf=True)
+    X_tr_tf = vec.fit_transform(X_tr_txt)
+    clf_txt = CalibratedClassifierCV(LogisticRegression(C=1.0, max_iter=500, class_weight="balanced"), method="sigmoid", cv=n_splits)
+    clf_txt.fit(X_tr_tf, y_tr)
+    clf_st = CalibratedClassifierCV(
+        RandomForestClassifier(n_estimators=100, random_state=42, max_depth=5, min_samples_leaf=2, class_weight="balanced"),
+        method="sigmoid",
+        cv=n_splits,
+    )
+    clf_st.fit(X_tr_st, y_tr)
+    return vec, X_tr_tf, clf_txt, clf_st, weights
+
+
+def _build_local_only_zero_shot_scorer():
+    """Fit a temporary QualityEvaluator-compatible scorer strictly on non-FairCV local samples (zero leakage)."""
+    local_path = os.path.join(PROJECT_ROOT, "data", "resumes_corpus.json")
+    with open(local_path, "r", encoding="utf-8") as f:
+        corpus = json.load(f)
+
+    local_pos = [s for s in corpus["positive"] if not str(s.get("category", "")).startswith("faircv_")]
+    local_neg = [s for s in corpus["negative"] if not str(s.get("category", "")).startswith("faircv_")]
+    samples = local_pos + local_neg
+    texts = [s["text"] for s in samples]
+    labels = np.array([1] * len(local_pos) + [0] * len(local_neg))
+
+    vec, X_tf, clf_txt, clf_st, weights = _fit_chinese_dual_with_oof(texts, labels)
+
+    pos_vecs = X_tf[:len(local_pos)].toarray()
+    pos_centroid = np.mean(pos_vecs, axis=0, keepdims=True)
+    pos_centroid = pos_centroid / (np.linalg.norm(pos_centroid) + 1e-9)
+
+    campus_idx = [i for i, s in enumerate(local_pos) if s.get("is_student", False)]
+    social_idx = [i for i, s in enumerate(local_pos) if not s.get("is_student", False)]
+    campus_centroid = np.mean(pos_vecs[campus_idx], axis=0, keepdims=True) if campus_idx else pos_centroid
+    campus_centroid = campus_centroid / (np.linalg.norm(campus_centroid) + 1e-9)
+    social_centroid = np.mean(pos_vecs[social_idx], axis=0, keepdims=True) if social_idx else pos_centroid
+    social_centroid = social_centroid / (np.linalg.norm(social_centroid) + 1e-9)
+
+    def _eval(txt: str):
+        is_campus = any(k in txt for k in ["至今", "在读", "本科", "硕士", "学院", "大学", "专业", "GPA", "gpa", "蓝桥杯", "竞赛", "奖学金", "研究生"])
+        centroid = campus_centroid if is_campus else social_centroid
+        x_t = vec.transform([txt])
+        p_t = float(clf_txt.predict_proba(x_t)[0][1])
+        p_s = float(clf_st.predict_proba([extract_structural_features(txt)])[0][1])
+        pass_rate = int(round((weights["text"] * p_t + weights["struct"] * p_s) * 100))
+        x_norm = x_t.toarray() / (np.linalg.norm(x_t.toarray()) + 1e-9)
+        raw_sim = float(np.dot(x_norm, centroid.T)[0][0])
+        bench_sim = int(min(100, max(5, round(raw_sim * 135))))
+        return {"pass_rate": pass_rate, "benchmark_similarity": bench_sim}
+
+    return _eval, len(local_pos), len(local_neg), weights
+
+
 def run_exp_a(faircv_data):
     print("\n" + "=" * 65)
-    print("实验 A：纯中文 FairCV (59份独立去重简历) 零样本外部盲测")
+    print("实验 A：纯中文 FairCV (59份独立去重简历) 严格零样本外部盲测")
     print("=" * 65)
     role_clf = get_role_classifier()
-    qual_eval = get_quality_evaluator()
+    strict_eval, l_pos, l_neg, strict_weights = _build_local_only_zero_shot_scorer()
+    prod_eval = get_quality_evaluator()
+    print(f"  [严格零样本评分器] 仅使用非 FairCV 本地语料训练 (n={l_pos + l_neg}: 正 {l_pos} / 负 {l_neg}, OOF权重={strict_weights})")
     tier_map = {"极低": 1, "低": 2, "中": 3, "高": 4, "极高": 5}
 
     by_tier = defaultdict(list)
     tier_nums, overall_scores, ml_rates, proj_scores, quant_scores = [], [], [], [], []
+    prod_overall_scores = []
     top1_hits, top2_hits = 0, 0
 
     for item in faircv_data:
         txt = item["content"]
         rule_res = run_rule_evaluation(txt)
         role_preds = role_clf.predict(txt)
-        qual_res = qual_eval.evaluate(txt, mode="auto")
+        qual_res = strict_eval(txt)
+        prod_qual = prod_eval.evaluate(txt, mode="auto")
         jd_res = JDMatcher.match(txt, "")
         proj_res = evaluate_all_projects(txt, target_role=role_preds[0]["role"], verify_github=False)
         comp = compute_composite_score(rule_res, role_preds, jd_res, qual_res, proj_res)
+        prod_comp = compute_composite_score(rule_res, role_preds, jd_res, prod_qual, proj_res)
 
         lvl = item["skill_level"]
         t_num = tier_map[lvl]
         tier_nums.append(t_num)
         overall_scores.append(comp["overall_score"])
+        prod_overall_scores.append(prod_comp["overall_score"])
         ml_rates.append(qual_res["pass_rate"])
         proj_scores.append(proj_res["overall_score"])
         quant_scores.append(rule_res["quantification"]["score"])
 
         by_tier[lvl].append({
             "overall": comp["overall_score"],
+            "prod_overall": prod_comp["overall_score"],
             "ml_pass": qual_res["pass_rate"],
             "proj": proj_res["overall_score"],
             "quant": rule_res["quantification"]["score"],
@@ -158,57 +230,63 @@ def run_exp_a(faircv_data):
         tier_summary[lvl] = {
             "count": len(rows),
             "avg_overall": round(float(np.mean([r["overall"] for r in rows])), 1),
+            "avg_prod_overall": round(float(np.mean([r["prod_overall"] for r in rows])), 1),
             "avg_ml_pass": round(float(np.mean([r["ml_pass"] for r in rows])), 1),
             "avg_proj": round(float(np.mean([r["proj"] for r in rows])), 1),
             "avg_quant": round(float(np.mean([r["quant"] for r in rows])), 1),
         }
         s = tier_summary[lvl]
-        print(f"  [{lvl:2s}] (n={s['count']:2d}) | 综合均分: {s['avg_overall']:5.1f} | ML通过率: {s['avg_ml_pass']:5.1f}% | 项目均分: {s['avg_proj']:5.1f} | 量化均分: {s['avg_quant']:5.1f}")
+        print(f"  [{lvl:2s}] (n={s['count']:2d}) | 零样本综合: {s['avg_overall']:5.1f} (线上模型: {s['avg_prod_overall']:5.1f}) | ML通过率: {s['avg_ml_pass']:5.1f}% | 项目: {s['avg_proj']:5.1f} | 量化: {s['avg_quant']:5.1f}")
 
     rho_overall = round(spearman_corr(tier_nums, overall_scores), 3)
+    rho_prod = round(spearman_corr(tier_nums, prod_overall_scores), 3)
     rho_ml = round(spearman_corr(tier_nums, ml_rates), 3)
     rho_quant = round(spearman_corr(tier_nums, quant_scores), 3)
     top1_acc = round(top1_hits / len(faircv_data) * 100, 1)
     top2_acc = round(top2_hits / len(faircv_data) * 100, 1)
 
-    print(f"  Spearman 等级相关性 rho -> 综合分: {rho_overall}, ML通过率: {rho_ml}, 量化分: {rho_quant}")
+    print(f"  Spearman 等级相关性 rho -> 严格零样本综合分: {rho_overall} (线上模型: {rho_prod}), ML通过率: {rho_ml}, 量化分: {rho_quant}")
     print(f"  14 岗位 -> 8 赛道零样本分类准确率 -> Top-1: {top1_acc}% ({top1_hits}/59) | Top-2: {top2_acc}% ({top2_hits}/59)")
 
     return {
+        "local_train_n": l_pos + l_neg,
         "tier_summary": tier_summary,
-        "spearman_rho": {"overall": rho_overall, "ml_pass": rho_ml, "quant": rho_quant},
+        "spearman_rho": {"overall_zero_shot": rho_overall, "overall_prod": rho_prod, "ml_pass": rho_ml, "quant": rho_quant},
         "role_zero_shot_acc": {"top1_pct": top1_acc, "top2_pct": top2_acc, "n": len(faircv_data)},
     }
 
 
 def _train_eval_chinese_quality(X_tr_txt, y_tr, X_te_txt, y_te):
-    vec = TfidfVectorizer(tokenizer=jieba_tokenize, token_pattern=None, min_df=1, max_features=1500, sublinear_tf=True)
-    X_tr_tf = vec.fit_transform(X_tr_txt)
+    vec, _, clf_txt, clf_st, weights = _fit_chinese_dual_with_oof(X_tr_txt, y_tr)
     X_te_tf = vec.transform(X_te_txt)
-
-    X_tr_st = np.array([extract_struct_feats(t) for t in X_tr_txt])
-    X_te_st = np.array([extract_struct_feats(t) for t in X_te_txt])
-
-    clf_txt = LogisticRegression(C=1.2, max_iter=400)
-    clf_txt.fit(X_tr_tf, y_tr)
-
-    clf_st = RandomForestClassifier(n_estimators=80, random_state=42, max_depth=5, min_samples_leaf=2)
-    clf_st.fit(X_tr_st, y_tr)
+    X_te_st = np.array([extract_structural_features(t) for t in X_te_txt])
 
     p_tr_te_txt = clf_txt.predict_proba(X_te_tf)[:, 1]
     p_tr_te_st = clf_st.predict_proba(X_te_st)[:, 1]
-    p_ens = 0.5 * p_tr_te_txt + 0.5 * p_tr_te_st
-    preds = (p_ens >= 0.5).astype(int)
+    p_fixed = 0.5 * p_tr_te_txt + 0.5 * p_tr_te_st
+    p_oof = weights["text"] * p_tr_te_txt + weights["struct"] * p_tr_te_st
+
+    preds_fixed = (p_fixed >= 0.5).astype(int)
+    preds_oof = (p_oof >= 0.5).astype(int)
 
     return {
         "train_n": len(X_tr_txt),
         "test_n": len(X_te_txt),
-        "acc": round(float(accuracy_score(y_te, preds)) * 100, 2),
-        "precision": round(float(precision_score(y_te, preds, zero_division=0)) * 100, 2),
-        "recall": round(float(recall_score(y_te, preds, zero_division=0)) * 100, 2),
-        "f1": round(float(f1_score(y_te, preds, zero_division=0)) * 100, 2),
-        "roc_auc": round(float(roc_auc_score(y_te, p_ens)) * 100, 2),
-        "confusion_matrix": confusion_matrix(y_te, preds).tolist(),
+        "oof_weights": weights,
+        "acc": round(float(accuracy_score(y_te, preds_oof)) * 100, 2),
+        "precision": round(float(precision_score(y_te, preds_oof, zero_division=0)) * 100, 2),
+        "recall": round(float(recall_score(y_te, preds_oof, zero_division=0)) * 100, 2),
+        "f1": round(float(f1_score(y_te, preds_oof, zero_division=0)) * 100, 2),
+        "roc_auc": round(float(roc_auc_score(y_te, p_oof)) * 100, 2),
+        "brier": round(float(brier_score_loss(y_te, p_oof)), 4),
+        "confusion_matrix": confusion_matrix(y_te, preds_oof).tolist(),
+        "fixed_50_50": {
+            "acc": round(float(accuracy_score(y_te, preds_fixed)) * 100, 2),
+            "f1": round(float(f1_score(y_te, preds_fixed, zero_division=0)) * 100, 2),
+            "roc_auc": round(float(roc_auc_score(y_te, p_fixed)) * 100, 2),
+            "brier": round(float(brier_score_loss(y_te, p_fixed)), 4),
+            "confusion_matrix": confusion_matrix(y_te, preds_fixed).tolist(),
+        },
         "text_only_acc": round(float(accuracy_score(y_te, (p_tr_te_txt >= 0.5).astype(int))) * 100, 2),
         "struct_only_acc": round(float(accuracy_score(y_te, (p_tr_te_st >= 0.5).astype(int))) * 100, 2),
     }
@@ -216,14 +294,17 @@ def _train_eval_chinese_quality(X_tr_txt, y_tr, X_te_txt, y_te):
 
 def run_exp_b(faircv_data):
     print("\n" + "=" * 65)
-    print("实验 B：中文混合语料 (本地60份 + FairCV高低梯队45份 = 105份) 留出测试与跨源迁移")
+    print("实验 B：中文去偏语料 (互斥本地语料 vs FairCV高低梯队45份) 留出测试与跨源迁移")
     print("=" * 65)
     local_path = os.path.join(PROJECT_ROOT, "data", "resumes_corpus.json")
     with open(local_path, "r", encoding="utf-8") as f:
         local_corpus = json.load(f)
 
-    local_texts = [s["text"] for s in local_corpus["positive"]] + [s["text"] for s in local_corpus["negative"]]
-    local_labels = [1] * len(local_corpus["positive"]) + [0] * len(local_corpus["negative"])
+    # Strictly filter out faircv_* samples so local_texts and fair_texts are 100% disjoint
+    local_pos = [s["text"] for s in local_corpus["positive"] if not str(s.get("category", "")).startswith("faircv_")]
+    local_neg = [s["text"] for s in local_corpus["negative"] if not str(s.get("category", "")).startswith("faircv_")]
+    local_texts = local_pos + local_neg
+    local_labels = [1] * len(local_pos) + [0] * len(local_neg)
 
     fair_texts, fair_labels = [], []
     for item in faircv_data:
@@ -240,15 +321,15 @@ def run_exp_b(faircv_data):
     X_tr, X_te, y_tr, y_te = train_test_split(all_texts, all_labels, test_size=0.30, stratify=all_labels, random_state=42)
     b1 = _train_eval_chinese_quality(X_tr, y_tr, X_te, y_te)
     print(f"  [B1] 70/30 严格留出测试 (Train={b1['train_n']}, Test={b1['test_n']}):")
-    print(f"       Acc={b1['acc']}% | F1={b1['f1']}% | ROC-AUC={b1['roc_auc']}% | CM={b1['confusion_matrix']} (文本单模={b1['text_only_acc']}%, 结构单模={b1['struct_only_acc']}%)")
+    print(f"       OOF自适应({b1['oof_weights']}): Acc={b1['acc']}% | F1={b1['f1']}% | ROC-AUC={b1['roc_auc']}% | Brier={b1['brier']} (固定50/50 Acc={b1['fixed_50_50']['acc']}%, 文本={b1['text_only_acc']}%, 结构={b1['struct_only_acc']}%)")
 
     b2_local_to_fair = _train_eval_chinese_quality(local_texts, np.array(local_labels), fair_texts, np.array(fair_labels))
-    print(f"  [B2-1] 跨源盲测 (Train=本地{len(local_texts)} -> Test=FairCV {len(fair_texts)}):")
-    print(f"       Acc={b2_local_to_fair['acc']}% | F1={b2_local_to_fair['f1']}% | ROC-AUC={b2_local_to_fair['roc_auc']}% | CM={b2_local_to_fair['confusion_matrix']} (文本={b2_local_to_fair['text_only_acc']}%, 结构={b2_local_to_fair['struct_only_acc']}%)")
+    print(f"  [B2-1] 跨源盲测 (Train=纯本地{len(local_texts)} -> Test=FairCV {len(fair_texts)}):")
+    print(f"       OOF自适应({b2_local_to_fair['oof_weights']}): Acc={b2_local_to_fair['acc']}% | F1={b2_local_to_fair['f1']}% | ROC-AUC={b2_local_to_fair['roc_auc']}% | Brier={b2_local_to_fair['brier']} (固定50/50 Acc={b2_local_to_fair['fixed_50_50']['acc']}%, 文本={b2_local_to_fair['text_only_acc']}%, 结构={b2_local_to_fair['struct_only_acc']}%)")
 
     b2_fair_to_local = _train_eval_chinese_quality(fair_texts, np.array(fair_labels), local_texts, np.array(local_labels))
-    print(f"  [B2-2] 跨源盲测 (Train=FairCV {len(fair_texts)} -> Test=本地{len(local_texts)}):")
-    print(f"       Acc={b2_fair_to_local['acc']}% | F1={b2_fair_to_local['f1']}% | ROC-AUC={b2_fair_to_local['roc_auc']}% | CM={b2_fair_to_local['confusion_matrix']} (文本={b2_fair_to_local['text_only_acc']}%, 结构={b2_fair_to_local['struct_only_acc']}%)")
+    print(f"  [B2-2] 跨源盲测 (Train=FairCV {len(fair_texts)} -> Test=纯本地{len(local_texts)}):")
+    print(f"       OOF自适应({b2_fair_to_local['oof_weights']}): Acc={b2_fair_to_local['acc']}% | F1={b2_fair_to_local['f1']}% | ROC-AUC={b2_fair_to_local['roc_auc']}% | Brier={b2_fair_to_local['brier']} (固定50/50 Acc={b2_fair_to_local['fixed_50_50']['acc']}%, 文本={b2_fair_to_local['text_only_acc']}%, 结构={b2_fair_to_local['struct_only_acc']}%)")
 
     return {"holdout_70_30": b1, "local_to_faircv": b2_local_to_fair, "faircv_to_local": b2_fair_to_local}
 

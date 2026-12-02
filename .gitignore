@@ -3,6 +3,7 @@ node_modules/
 __pycache__/
 .venv/
 venv/
+.pytest_cache/
 
 # Build outputs
 dist/
@@ -13,6 +14,15 @@ out/
 # Environment & secrets
 .env
 .env.*
+
+# Corpus backups & large raw public benchmark datasets (keep scripts & report)
+data/*.bak.json
+data/public_benchmarks/faircv_59.json
+data/public_benchmarks/jdfit_official_splits.json
+data/public_benchmarks/screening_1000.json
+data/public_benchmarks/unseen_resume_cls_official.json
+data/public_benchmarks/unseen_netsol_score.json
+data/public_benchmarks/unseen_ai_screening.json
 
 # OS & IDE files
 .DS_Store

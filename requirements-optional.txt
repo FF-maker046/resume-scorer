@@ -1,0 +1,5 @@
+# Optional dependencies for OCR, legacy .doc COM automation, and automated testing
+rapidocr-onnxruntime>=1.4.0    # Scanned PDF & image (.png/.jpg) OCR fallback
+pywin32>=306; sys_platform == "win32"  # Windows Word/WPS COM automation for complex .doc shapes
+pytest>=8.0.0                  # Test runner (unittest suite is also runnable via stdlib)
+httpx>=0.27.0                  # Optional HTTP client for FastAPI TestClient

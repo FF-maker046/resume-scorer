@@ -2,8 +2,10 @@
 FastAPI application entry point for the Resume Scorer.
 """
 import os
+from contextlib import asynccontextmanager
 from typing import Optional
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException
+from fastapi.concurrency import run_in_threadpool
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, JSONResponse
 
@@ -17,20 +19,23 @@ from app.scorer.ml_model import (
     compute_composite_score
 )
 
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB
 
-app = FastAPI(title="Resume Scorer (简历评分与智能优化)", version="1.0.0")
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    """Pre-warm ML models on startup."""
+    get_role_classifier()
+    get_quality_evaluator()
+    yield
+
+
+app = FastAPI(title="Resume Scorer (简历评分与智能优化)", version="2.1.0", lifespan=lifespan)
 
 # Setup static folder
 STATIC_DIR = os.path.join(os.path.dirname(__file__), "static")
 os.makedirs(STATIC_DIR, exist_ok=True)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
-
-
-# Pre-warm classifier at startup
-@app.on_event("startup")
-async def startup_event():
-    get_role_classifier()
-    get_quality_evaluator()
 
 
 @app.get("/")
@@ -90,22 +95,20 @@ async def get_sample():
     }
 
 
-@app.post("/api/score")
-async def score_resume(
-    file: Optional[UploadFile] = File(None),
-    text: Optional[str] = Form(None),
-    jd: Optional[str] = Form(None),
-    mode: Optional[str] = Form("auto"),
-    verify_github: Optional[bool] = Form(True)
-):
-    """Core scoring endpoint accepting file or text, and optional mode (auto/campus/social)."""
+def _evaluate_resume_sync(
+    file_bytes: Optional[bytes],
+    filename: Optional[str],
+    raw_text: Optional[str],
+    jd: str,
+    mode: str,
+    verify_github: bool
+) -> dict:
+    """Run CPU/IO-bound extraction, rule engine, ML models, and GitHub checks in worker thread."""
     resume_text = ""
-
-    if file and file.filename:
-        file_bytes = await file.read()
-        resume_text = extract_text(file_bytes, file.filename)
-    elif text and text.strip():
-        resume_text = text.strip()
+    if file_bytes is not None and filename:
+        resume_text = extract_text(file_bytes, filename)
+    elif raw_text and raw_text.strip():
+        resume_text = raw_text.strip()
 
     if not resume_text or len(resume_text.strip()) < 10:
         raise HTTPException(status_code=400, detail="未检测到有效简历文本，请粘贴内容或上传支持的文件 (PDF / Word / TXT)")
@@ -140,7 +143,7 @@ async def score_resume(
         project_results
     )
 
-    return JSONResponse({
+    return {
         "success": True,
         "resume_length": len(resume_text),
         "resume_text": resume_text[:8000],
@@ -154,4 +157,34 @@ async def score_resume(
             "jd": jd_results,
             "quality": quality_results
         }
-    })
+    }
+
+
+@app.post("/api/score")
+async def score_resume(
+    file: Optional[UploadFile] = File(None),
+    text: Optional[str] = Form(None),
+    jd: Optional[str] = Form(None),
+    mode: Optional[str] = Form("auto"),
+    verify_github: Optional[bool] = Form(True)
+):
+    """Core scoring endpoint accepting file or text, and optional mode (auto/campus/social)."""
+    file_bytes: Optional[bytes] = None
+    filename: Optional[str] = None
+
+    if file and file.filename:
+        file_bytes = await file.read(MAX_UPLOAD_BYTES + 1)
+        if len(file_bytes) > MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=413, detail="上传文件过大，单个文件请勿超过 10MB")
+        filename = file.filename
+
+    payload = await run_in_threadpool(
+        _evaluate_resume_sync,
+        file_bytes,
+        filename,
+        text,
+        jd or "",
+        mode or "auto",
+        bool(verify_github)
+    )
+    return JSONResponse(payload)

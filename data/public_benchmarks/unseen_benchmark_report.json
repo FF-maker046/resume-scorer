@@ -1,0 +1,251 @@
+{
+  "exp1_resume_classification_official": {
+    "train_n": 1737,
+    "test_n": 497,
+    "num_classes": 24,
+    "models": {
+      "role_clf_logreg": {
+        "top1_acc": 65.79,
+        "top3_acc": 86.52,
+        "macro_f1": 62.03,
+        "weighted_f1": 65.24
+      },
+      "calibrated_logreg": {
+        "top1_acc": 66.6,
+        "top3_acc": 86.12,
+        "macro_f1": 61.87,
+        "weighted_f1": 66.36
+      },
+      "calibrated_linearsvc": {
+        "top1_acc": 71.03,
+        "top3_acc": 89.13,
+        "macro_f1": 66.13,
+        "weighted_f1": 70.82
+      }
+    },
+    "best_model": "calibrated_linearsvc",
+    "top5_classes": [
+      [
+        "CONSTRUCTION",
+        87.9
+      ],
+      [
+        "DESIGNER",
+        87.8
+      ],
+      [
+        "INFORMATION-TECHNOLOGY",
+        86.2
+      ],
+      [
+        "AVIATION",
+        84.4
+      ],
+      [
+        "ACCOUNTANT",
+        84.2
+      ]
+    ],
+    "bottom5_classes": [
+      [
+        "CONSULTANT",
+        48.8
+      ],
+      [
+        "AUTOMOBILE",
+        44.4
+      ],
+      [
+        "ARTS",
+        38.7
+      ],
+      [
+        "AGRICULTURE",
+        33.3
+      ],
+      [
+        "BPO",
+        25.0
+      ]
+    ]
+  },
+  "exp2_netsol_resume_score_details": {
+    "train_n": 313,
+    "test_n": 79,
+    "test_label_dist": {
+      "0": 32,
+      "1": 47
+    },
+    "oof_weights": {
+      "text": 0.8,
+      "struct": 0.2
+    },
+    "unsupervised_jd_matcher": {
+      "roc_auc": 79.12,
+      "spearman_rho_vs_score": 0.619,
+      "mismatch_avg_score": 36.41,
+      "match_avg_score": 46.6
+    },
+    "text_branch_logreg": {
+      "acc": 94.94,
+      "precision": 95.74,
+      "recall": 95.74,
+      "f1": 95.74,
+      "roc_auc": 99.73,
+      "brier": 0.023,
+      "cm": [
+        [
+          30,
+          2
+        ],
+        [
+          2,
+          45
+        ]
+      ],
+      "spearman_rho_vs_score": 0.419
+    },
+    "interaction_branch_rf": {
+      "acc": 75.95,
+      "precision": 78.0,
+      "recall": 82.98,
+      "f1": 80.41,
+      "roc_auc": 78.72,
+      "brier": 0.1842,
+      "cm": [
+        [
+          21,
+          11
+        ],
+        [
+          8,
+          39
+        ]
+      ],
+      "spearman_rho_vs_score": -0.064
+    },
+    "dual_calibrated_ensemble": {
+      "acc": 97.47,
+      "precision": 95.92,
+      "recall": 100.0,
+      "f1": 97.92,
+      "roc_auc": 99.07,
+      "brier": 0.0684,
+      "cm": [
+        [
+          30,
+          2
+        ],
+        [
+          0,
+          47
+        ]
+      ],
+      "spearman_rho_vs_score": 0.221
+    },
+    "oof_adaptive_ensemble": {
+      "acc": 96.2,
+      "precision": 97.83,
+      "recall": 95.74,
+      "f1": 96.77,
+      "roc_auc": 99.87,
+      "brier": 0.0327,
+      "cm": [
+        [
+          31,
+          1
+        ],
+        [
+          2,
+          45
+        ]
+      ],
+      "spearman_rho_vs_score": 0.274
+    }
+  },
+  "exp3_ai_resume_screening": {
+    "train_n": 800,
+    "test_n": 200,
+    "test_hire_count": 162,
+    "oof_weights": {
+      "text": 0.0,
+      "struct": 1.0
+    },
+    "text_branch_logreg": {
+      "acc": 81.0,
+      "precision": 81.0,
+      "recall": 100.0,
+      "f1": 89.5,
+      "roc_auc": 49.71,
+      "brier": 0.1543,
+      "cm": [
+        [
+          0,
+          38
+        ],
+        [
+          0,
+          162
+        ]
+      ],
+      "spearman_rho_vs_score": 0.011
+    },
+    "struct_branch_rf": {
+      "acc": 96.5,
+      "precision": 98.14,
+      "recall": 97.53,
+      "f1": 97.83,
+      "roc_auc": 99.55,
+      "brier": 0.0247,
+      "cm": [
+        [
+          35,
+          3
+        ],
+        [
+          4,
+          158
+        ]
+      ],
+      "spearman_rho_vs_score": 0.916
+    },
+    "dual_calibrated_ensemble": {
+      "acc": 96.0,
+      "precision": 96.39,
+      "recall": 98.77,
+      "f1": 97.56,
+      "roc_auc": 99.51,
+      "brier": 0.0604,
+      "cm": [
+        [
+          32,
+          6
+        ],
+        [
+          2,
+          160
+        ]
+      ],
+      "spearman_rho_vs_score": 0.782
+    },
+    "oof_adaptive_ensemble": {
+      "acc": 96.5,
+      "precision": 98.14,
+      "recall": 97.53,
+      "f1": 97.83,
+      "roc_auc": 99.55,
+      "brier": 0.0247,
+      "cm": [
+        [
+          35,
+          3
+        ],
+        [
+          4,
+          158
+        ]
+      ],
+      "spearman_rho_vs_score": 0.916
+    }
+  }
+}

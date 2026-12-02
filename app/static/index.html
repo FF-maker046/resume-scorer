@@ -491,7 +491,7 @@
     fileInput.addEventListener('change', (e) => {
       if (e.target.files.length > 0) {
         selectedFile = e.target.files[0];
-        fileLabel.innerHTML = `已选择: <strong class="text-indigo-600">${selectedFile.name}</strong> (${(selectedFile.size / 1024).toFixed(1)} KB)`;
+        fileLabel.innerHTML = `已选择: <strong class="text-indigo-600">${escapeHtml(selectedFile.name)}</strong> (${(selectedFile.size / 1024).toFixed(1)} KB)`;
       }
     });
 
@@ -508,7 +508,7 @@
       if (e.dataTransfer.files.length > 0) {
         selectedFile = e.dataTransfer.files[0];
         fileInput.files = e.dataTransfer.files;
-        fileLabel.innerHTML = `已选择: <strong class="text-indigo-600">${selectedFile.name}</strong> (${(selectedFile.size / 1024).toFixed(1)} KB)`;
+        fileLabel.innerHTML = `已选择: <strong class="text-indigo-600">${escapeHtml(selectedFile.name)}</strong> (${(selectedFile.size / 1024).toFixed(1)} KB)`;
       }
     });
 
@@ -736,7 +736,7 @@
         const div = document.createElement('div');
         div.innerHTML = `
           <div class="flex justify-between items-center text-xs mb-1">
-            <span class="font-semibold ${isTop ? 'text-indigo-600' : 'text-slate-600'}">${r.role} ${isTop ? '<span class="text-[10px] bg-indigo-50 text-indigo-700 px-1.5 py-0.2 rounded border border-indigo-200">最佳匹配</span>' : ''}</span>
+            <span class="font-semibold ${isTop ? 'text-indigo-600' : 'text-slate-600'}">${escapeHtml(r.role)} ${isTop ? '<span class="text-[10px] bg-indigo-50 text-indigo-700 px-1.5 py-0.2 rounded border border-indigo-200">最佳匹配</span>' : ''}</span>
             <span class="font-mono text-slate-500">${r.confidence}%</span>
           </div>
           <div class="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
@@ -876,7 +876,7 @@
 
           // Format lifecycle stages
           const stagesHtml = p.lifecycle_stages.length > 0
-            ? p.lifecycle_stages.map(s => `<span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] bg-blue-50 text-blue-700 border border-blue-100 mr-1 mb-1 font-medium"><i class="fa-solid fa-check mr-1 text-[9px]"></i>${s}</span>`).join('')
+            ? p.lifecycle_stages.map(s => `<span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] bg-blue-50 text-blue-700 border border-blue-100 mr-1 mb-1 font-medium"><i class="fa-solid fa-check mr-1 text-[9px]"></i>${escapeHtml(s)}</span>`).join('')
             : '<span class="text-slate-400 text-[10px]">仅具备简单文本，缺少完整工程闭环</span>';
 
           // Format authenticity evidence with verification warnings highlighted
@@ -962,12 +962,12 @@
           div.innerHTML = `
             <div class="flex items-center justify-between mb-1.5">
               <div class="flex items-center gap-2">
-                <span class="px-2 py-0.5 rounded text-[10px] font-bold border ${badgeBg}">${c.tier}</span>
-                <span class="font-bold text-slate-800">${c.name}</span>
+                <span class="px-2 py-0.5 rounded text-[10px] font-bold border ${badgeBg}">${escapeHtml(c.tier)}</span>
+                <span class="font-bold text-slate-800">${escapeHtml(c.name)}</span>
               </div>
-              <span class="text-[11px] text-slate-500 font-medium">${tierDesc}</span>
+              <span class="text-[11px] text-slate-500 font-medium">${escapeHtml(tierDesc)}</span>
             </div>
-            <p class="text-slate-600 leading-relaxed">${c.comment}</p>
+            <p class="text-slate-600 leading-relaxed">${escapeHtml(c.comment)}</p>
           `;
           compList.appendChild(div);
         });
@@ -995,8 +995,8 @@
         item.innerHTML = `
           <div class="mt-0.5">${icon}</div>
           <div>
-            <p class="font-bold mb-0.5">${sug.title}</p>
-            <p class="text-slate-600 leading-relaxed">${sug.desc}</p>
+            <p class="font-bold mb-0.5">${escapeHtml(sug.title)}</p>
+            <p class="text-slate-600 leading-relaxed">${escapeHtml(sug.desc)}</p>
           </div>
         `;
         sugList.appendChild(item);

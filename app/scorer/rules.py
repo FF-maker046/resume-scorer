@@ -198,23 +198,43 @@ T2_COMPANIES = [
 
 def evaluate_internships(text: str) -> Dict[str, Any]:
     """Independently evaluate internship & work experience quality and company tier."""
-    # Detect internship or work section / lines
+    # Detect internship or work section
     intern_sec = re.search(
-        r"(?:【?\s*(?:工作与实习经历|工作经历|实习经历|工作背景|工作经验|实习经验)\s*】?)([\s\S]*?)(?=【?\s*(?:教育背景|专业技能|项目经历|获奖证书|荣誉奖项|自我评价)\s*】?|$)",
+        r"(?:【?\s*(?:工作与实习经历|工作经历|实习经历|工作背景|工作经验|实习经验|任职经历|职业经历|实习与项目)\s*】?)([\s\S]*?)(?=【?\s*(?:教育背景|教育经历|专业技能|技能清单|项目经历|项目经验|主要项目|核心项目|获奖证书|荣誉奖项|竞赛经历|自我评价|个人总结)\s*】?|$)",
         text
     )
     intern_block = intern_sec.group(1).strip() if intern_sec else ""
-    has_work_role_line = bool(re.search(
-        r"\d{4}[\.\-/]\d{2}\s*[-~至到]\s*(?:\d{4}[\.\-/]\d{2}|至今)[^\n]*(?:公司|实验室|研究院|科技|平台|部门|实习生|工程师|专家)",
-        text
-    ))
+
+    # Extract explicit dated work/internship lines across text in case section header is omitted
+    work_line_pat = re.compile(
+        r"\d{4}[\.\-/]\d{2}\s*[-~至到]\s*(?:\d{4}[\.\-/]\d{2}|至今)[^\n]*(?:公司|实验室|研究院|科技|平台|部门|事业群|团队|集团|实习生|工程师|专家|开发|研发|算法|测试|产品)"
+    )
+    work_role_lines = [line.strip() for line in text.splitlines() if work_line_pat.search(line)]
+    has_work_role_line = bool(work_role_lines)
     has_internship = bool((intern_block and len(intern_block) > 25) or has_work_role_line)
 
-    matched_t1 = [c for c in T1_COMPANIES if re.search(re.escape(c), text, re.I)]
-    matched_t2 = [c for c in T2_COMPANIES if re.search(re.escape(c), text, re.I)]
+    # Restrict company matching strictly to internship/work scope (never scan project API/clone mentions)
+    scope_parts = []
+    if intern_block:
+        scope_parts.append(intern_block)
+    if work_role_lines:
+        scope_parts.append("\n".join(work_role_lines))
+    raw_scope = "\n".join(scope_parts)
+
+    # Filter out lines clearly describing tutorial clones or external API calls unless tied to employment role
+    noise_context_pat = re.compile(r"仿网易云|仿淘宝|仿京东|调用.*API|对接.*API|爬取")
+    employment_role_pat = re.compile(r"实习|工程师|研发|开发|部|事业群|团队|集团|公司")
+    filtered_lines = [
+        ln for ln in raw_scope.splitlines()
+        if not (noise_context_pat.search(ln) and not employment_role_pat.search(ln))
+    ]
+    intern_scope = "\n".join(filtered_lines)
+
+    matched_t1 = [c for c in T1_COMPANIES if re.search(re.escape(c), intern_scope, re.I)] if intern_scope else []
+    matched_t2 = [c for c in T2_COMPANIES if re.search(re.escape(c), intern_scope, re.I)] if intern_scope else []
 
     # Check if there's core engineering impact inside internship/work text
-    eval_target = intern_block if intern_block else text
+    eval_target = intern_scope if intern_scope else intern_block
     has_core_impact = any(k in eval_target for k in ["主导", "独立负责", "重构", "架构", "QPS", "TPS", "优化", "上线", "核心"])
 
     if not has_internship:
@@ -360,9 +380,13 @@ def extract_skills(text: str) -> Dict[str, Any]:
     for category, skill_list in SKILL_CATEGORIES.items():
         cat_matches = []
         for skill in skill_list:
-            # Word boundary check for short English words, simple substring for Chinese/symbols
-            if re.match(r"^[A-Za-z0-9+#.]+$", skill):
-                pattern = r"(?i)(?:\b|_)" + re.escape(skill) + r"(?:\b|_)"
+            # Handle symbol-suffixed skills (C++, C#), pure ASCII skills, mixed ASCII+CN, and pure Chinese
+            if skill.endswith(("+", "#")):
+                pattern = r"(?i)(?<![A-Za-z0-9_])" + re.escape(skill) + r"(?![A-Za-z+#])"
+            elif re.match(r"^[A-Za-z0-9+#./\-\s]+$", skill):
+                pattern = r"(?i)(?<![A-Za-z0-9_])" + re.escape(skill) + r"(?![A-Za-z0-9_])"
+            elif re.match(r"^[A-Za-z0-9]", skill):
+                pattern = r"(?i)(?<![A-Za-z0-9_])" + re.escape(skill)
             else:
                 pattern = re.escape(skill)
 

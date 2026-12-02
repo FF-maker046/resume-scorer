@@ -7,6 +7,7 @@ Evaluates:
 4. 真实性与可信度 (Authenticity & Anti-Fabrication: 开源代码/量化指标可信/真实问题解决推导)
 """
 import json
+import os
 import re
 import time
 import urllib.error
@@ -31,13 +32,15 @@ def verify_github_repo(owner: str, repo: str, timeout: float = 4.0) -> Dict[str,
         return cached[1]
 
     url = f"https://api.github.com/repos/{owner}/{repo}"
-    req = urllib.request.Request(
-        url,
-        headers={
-            "User-Agent": "ResumeScorer/2.0",
-            "Accept": "application/vnd.github+json"
-        }
-    )
+    headers = {
+        "User-Agent": "ResumeScorer/2.0",
+        "Accept": "application/vnd.github+json"
+    }
+    token = (os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN") or "").strip()
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+
+    req = urllib.request.Request(url, headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             data = json.loads(resp.read().decode("utf-8"))
@@ -96,9 +99,10 @@ TOY_PROJECT_PATTERNS = [
 # Level 2: 常见教程复现 / API包装应用 (Tutorial & API Wrapper)
 TUTORIAL_WRAPPER_PATTERNS = [
     r"(?:FGSM|快速梯度符号)\s*(?:对抗)?\s*(?:攻击)?\s*(?:演示|可视化|demo|Demo|小工具|系统)?",
-    r"(?:Streamlit|Gradio)?\s*(?:调用|对接|使用)?\s*(?:大模型|GLM|OpenAI|Kimi|GPT|通义)?\s*(?:API)?\s*(?:智能|简易)?(?:问答|对话|助手|聊天)",
-    r"(?:单机|单体)?\s*(?:基础)?\s*(?:商城|商城系统|商城后台|增删改查|CRUD)",
-    r"(?:MNIST|CIFAR|手写数字)?\s*(?:识别|分类)\s*(?:demo|Demo|小项目)?"
+    r"(?:LangChain|Streamlit|Gradio|FastAPI)?[^\n]{0,20}(?:调用|对接|接入|封装|使用)[^\n]{0,20}(?:大模型|LLM|OpenAI|Kimi|GPT|GLM|通义|文心|API|接口)[^\n]{0,20}(?:智能|简易)?(?:问答|对话|助手|聊天|机器人)",
+    r"(?:Streamlit|Gradio)\s*(?:调用|对接|搭建)?\s*(?:大模型|问答|对话|助手|聊天)",
+    r"(?:单机|单体|基础|简易)?\s*(?:商城|商城系统|商城后台|增删改查|CRUD)",
+    r"(?:MNIST|CIFAR|Iris|波士顿房价|手写数字|猫狗)\s*(?:识别|分类|预测)\s*(?:demo|Demo|小项目|系统)?"
 ]
 
 # Level 3: 工业级落地应用 / 知名硬核实训 (Industrial & Heavyweight Coursework)
@@ -146,17 +150,27 @@ def extract_project_blocks(text: str) -> List[Dict[str, str]]:
     """Split resume text into distinct project blocks intelligently."""
     # Locate project section
     proj_sec_match = re.search(
-        r"(?:【?\s*项目经历\s*】?|【?\s*主要项目\s*】?|【?\s*核心项目\s*】?)[\s\S]*?(?=【?\s*(?:教育背景|专业技能|工作经历|实习经历|获奖证书|荣誉奖项|自我评价)\s*】?|$)",
+        r"(?:【?\s*(?:项目经历|项目经验|项目介绍|主要项目|核心项目|开发经历|项目与开源经历|科研与项目|代表项目)\s*】?)([\s\S]*?)(?=【?\s*(?:教育背景|教育经历|专业技能|技能清单|工作经历|工作经验|实习经历|实习经验|工作与实习经历|获奖证书|荣誉奖项|竞赛经历|自我评价|个人总结)\s*】?|$)",
         text
     )
-    proj_text = proj_sec_match.group(0) if proj_sec_match else text
+
+    if not proj_sec_match:
+        # Avoid mis-splitting education/work dates as projects when no project section exists
+        cleaned_lines = [
+            ln.strip() for ln in text.splitlines()
+            if ln.strip() and not re.search(r"^(?:姓名|电话|手机|邮箱|求职意向|教育背景|教育经历|毕业院校|GPA)\b", ln.strip(), re.I)
+        ]
+        fallback_text = "\n".join(cleaned_lines).strip() or text.strip()
+        return [{"title": "综合实践经历", "raw_text": fallback_text}]
+
+    proj_text = proj_sec_match.group(1).strip() or proj_sec_match.group(0)
 
     # Split by explicit date periods or numbered items
     splits = re.split(r"(?=\b\d{4}[\.\-/]\d{2}\s*[-~至到]\s*(?:\d{4}[\.\-/]\d{2}|至今)?)", proj_text)
     
     # If date split gave multiple blocks
     if len(splits) > 1 and len(splits[1].strip()) > 30:
-        raw_blocks = [s.strip() for s in splits if len(s.strip()) > 30 and "项目经历" != s.strip()]
+        raw_blocks = [s.strip() for s in splits if len(s.strip()) > 30 and not re.match(r"^(?:项目经历|项目经验|主要项目|核心项目)$", s.strip())]
     else:
         # Fallback split by project titles/bullets
         lines = proj_text.split("\n")
@@ -164,7 +178,7 @@ def extract_project_blocks(text: str) -> List[Dict[str, str]]:
         cur = []
         for line in lines:
             line_s = line.strip()
-            if not line_s or "项目经历" in line_s:
+            if not line_s or re.match(r"^【?\s*(?:项目经历|项目经验|主要项目|核心项目)\s*】?$", line_s):
                 continue
             if re.search(r"^(?:\d+[\.、]|【|◆|●|#)\s*[\u4e00-\u9fa5A-Za-z0-9]", line_s) and cur:
                 blocks.append("\n".join(cur))
@@ -265,15 +279,15 @@ def evaluate_single_project(
             diff_score = 88
             diff_desc = "具备扎实工业级工程落地或名校硬核系统实现（覆盖关键复杂机制），在名企技术面试中具备强技术区分度。"
             upgrade_tip = "项目具备良好技术深度。建议在简历中进一步丰富‘极限压测指标、性能瓶颈 Profiling 耗时拆解’，用更硬核的数据说话。"
-    elif is_tutorial or any(k in text for k in ["FGSM", "Streamlit", "大模型API", "GLM API", "智谱GLM"]):
+    elif is_tutorial:
         tier = "L2"
         tier_title = "L2 教程复现 / API包装应用"
         diff_score = 72
         diff_desc = "具备基础动手实践与流程打通能力，但整体属于开源教程复现或第三方 API 封装调用，在大厂技术面试中技术壁垒偏薄弱。"
-        if "FGSM" in text:
-            upgrade_tip = "当前属于基础的单文件梯度攻击教程复现（核心十几行代码即可完成）。建议升级为‘高阶对抗攻防加固系统’：引入 PGD/AutoAttack 强攻击，加入对抗训练加固，并在大模型/实际视觉系统上测试鲁棒性。"
-        elif any(k in text for k in ["Streamlit", "大模型", "GLM", "问答"]):
-            upgrade_tip = "当前属于基础的大模型 API + Streamlit 套壳开发。建议升级为‘企业级低延迟 RAG 检索增强引擎’：引入 BGE-Reranker 重排模型、自建长文档切片治理、实现连续流式并发与 P99 延迟治理。"
+        if re.search(r"FGSM|MNIST|CIFAR|手写数字|猫狗", text, re.I):
+            upgrade_tip = "当前属于基础算法或安全实验教程复现。建议升级为高阶工程/科研闭环：引入更强基线对比与消融实验（如 PGD/AutoAttack 对抗加固），并在真实大规模数据集上量化收益。"
+        elif re.search(r"Streamlit|Gradio|大模型|LLM|API|问答|对话", text, re.I):
+            upgrade_tip = "当前属于基础的大模型 API 封装与前端演示。建议升级为企业级低延迟检索/推理架构：引入重排模型（Rerank）、长文档切片治理、缓存与并发流式压测（TTFT/P99）。"
         else:
             upgrade_tip = "建议深入底层原理，补充真实高并发压测、性能调优或复杂场景容灾逻辑，脱离单纯的教程代码复现范畴。"
     elif is_toy:
